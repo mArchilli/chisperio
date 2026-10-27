@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useWhatsAppSucursal } from '@/Context/WhatsAppSucursalContext';
-import { WHATSAPP_SUCURSALES } from '@/lib/whatsapp';
+import { getSucursalesActivas } from '@/lib/whatsapp';
 import ElegirSucursalModal from '@/Components/ElegirSucursalModal';
 
 const TIKTOK_URL = 'https://www.tiktok.com/@chisperio.argenti';
@@ -59,12 +59,13 @@ const CONTACT_CHANNELS = [
     },
 ];
 
-const SUCURSALES_INSTAGRAM = WHATSAPP_SUCURSALES.map((sucursal) => ({
-    id: sucursal.id,
-    nombre: sucursal.nombre,
-    detalle: sucursal.instagramHandle,
-    href: sucursal.instagram,
-}));
+const sucursalesInstagram = () =>
+    getSucursalesActivas().map((sucursal) => ({
+        id: sucursal.id,
+        nombre: sucursal.nombre,
+        detalle: sucursal.instagramHandle,
+        href: sucursal.instagram,
+    }));
 
 function CardContent({ channel }) {
     const Icon = channel.icon;
@@ -165,7 +166,7 @@ export default function ContactSection() {
                 titulo="Elegí una sucursal"
                 subtitulo="Seguinos en la cuenta de Instagram de tu sucursal más cercana."
                 icono={InstagramIcon}
-                opciones={SUCURSALES_INSTAGRAM}
+                opciones={sucursalesInstagram()}
             />
         </section>
     );

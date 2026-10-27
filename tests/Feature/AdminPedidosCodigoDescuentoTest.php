@@ -32,6 +32,8 @@ class AdminPedidosCodigoDescuentoTest extends TestCase
 
         $pedido = Pedido::create([
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => $subtotal,
             'total' => $subtotal - $descuentoMonto,
             'estado' => $estado,

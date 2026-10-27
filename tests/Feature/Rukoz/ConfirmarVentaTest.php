@@ -53,7 +53,7 @@ class ConfirmarVentaTest extends TestCase
     private function comprar(int $cantidad = 2, int $precio = 1000, array $extra = []): Pedido
     {
         $producto = Producto::factory()->create(['titulo' => 'Chispa', 'precio' => $precio, 'stock' => 50]);
-        $respuesta = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente de prueba', 'cliente_telefono' => '1155550000', 'items' => [['producto_id' => $producto->id, 'cantidad' => $cantidad]], ...$extra]);
+        $respuesta = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente de prueba', 'cliente_provincia' => 'Buenos Aires', 'cliente_telefono' => '1155550000', 'cliente_dni' => '30111222', 'cliente_ciudad' => 'Rosario', 'cliente_codigo_postal' => '2000', 'items' => [['producto_id' => $producto->id, 'cantidad' => $cantidad]], ...$extra]);
         $respuesta->assertCreated();
 
         return Pedido::findOrFail($respuesta->json('id'));
@@ -364,6 +364,75 @@ class ConfirmarVentaTest extends TestCase
         $this->assertSame(EstadoPedido::Pendiente, $pedido->fresh()->estado);
     }
 
+    // ------------------------------------------------------------------------------------------------------------------
+    // CHK-1e — Recargo del medio de pago
+    // ------------------------------------------------------------------------------------------------------------------
+
+    public function test_el_recargo_del_medio_de_pago_viaja_aparte_y_no_cambia_el_total_de_la_venta(): void
+    {
+        $pedido = $this->comprar(); // 2000 + 5000 de envío = 7000
+
+        // Los pagos cubren justo la venta (7000): el recargo (600) lo pagó el cliente de más y no cuenta contra ese tope.
+        $this->confirmar($pedido, [
+            'pagos' => [['cuenta' => 'DIGITAL-CHISPERIO', 'medio' => 'transferencia', 'monto' => 7000]],
+            'recargo_medio_pago' => 600,
+        ])->assertSessionHasNoErrors()->assertSessionHas('success');
+
+        $body = $this->posts()[0][2];
+        $this->assertSame(600, $body['recargo_medio_pago']);
+        $this->assertSame(7000, $body['pagos'][0]['monto'], 'el monto del pago no incluye el recargo');
+
+        $pedido->refresh();
+        $this->assertSame(EstadoPedido::Confirmado, $pedido->estado);
+        $this->assertSame(7000.0, (float) $pedido->rukoz_total_venta, 'el recargo no suma al total de la venta');
+        $this->assertSame(0.0, (float) $pedido->rukoz_saldo);
+    }
+
+    public function test_el_recargo_acepta_centavos_y_el_mensaje_lo_informa(): void
+    {
+        $pedido = $this->comprar();
+
+        $this->confirmar($pedido, ['recargo_medio_pago' => '123.45'])->assertSessionHasNoErrors();
+
+        $this->assertSame(123.45, $this->posts()[0][2]['recargo_medio_pago']);
+        $this->assertStringContainsString('Recargo del medio de pago: $123,45', session('success'));
+    }
+
+    public function test_sin_recargo_o_con_recargo_cero_el_body_queda_como_siempre(): void
+    {
+        foreach ([[], ['recargo_medio_pago' => 0], ['recargo_medio_pago' => '0'], ['recargo_medio_pago' => null]] as $extra) {
+            $pedido = $this->comprar();
+
+            $this->confirmar($pedido, $extra)->assertSessionHasNoErrors();
+
+            $posts = $this->posts();
+            $this->assertArrayNotHasKey('recargo_medio_pago', end($posts)[2]);
+        }
+    }
+
+    public function test_un_recargo_negativo_o_que_no_es_un_numero_se_rechaza_antes_de_llamar_al_central(): void
+    {
+        $pedido = $this->comprar();
+
+        $this->confirmar($pedido, ['recargo_medio_pago' => -10])->assertSessionHasErrors('recargo_medio_pago');
+        $this->confirmar($pedido, ['recargo_medio_pago' => 'mucho'])->assertSessionHasErrors('recargo_medio_pago');
+
+        $this->assertSame([], $this->posts());
+        $this->assertSame(EstadoPedido::Pendiente, $pedido->fresh()->estado);
+    }
+
+    public function test_el_recargo_no_amplia_el_tope_de_los_pagos(): void
+    {
+        $pedido = $this->comprar(); // 7000 con el envío
+
+        $this->confirmar($pedido, [
+            'pagos' => [['cuenta' => 'EFECTIVO', 'monto' => 7500]],
+            'recargo_medio_pago' => 600,
+        ])->assertSessionHasErrors('pagos');
+
+        $this->assertSame([], $this->posts());
+    }
+
     public function test_cuenta_o_forma_de_envio_inexistente_se_rechaza_antes_de_llamar_al_central(): void
     {
         $pedido = $this->comprar();
@@ -432,7 +501,7 @@ class ConfirmarVentaTest extends TestCase
 
         $this->assertSame('central', $json['referencias']['origen']);
         $this->assertContains('DIGITAL-CHISPERIO', array_column($json['referencias']['cuentas'], 'codigo'));
-        $this->assertEquals(2000.0, $json["resumen"]["total"]);
+        $this->assertEquals(2000.0, $json['resumen']['total']);
         $this->assertSame('Chispa', $json['resumen']['items'][0]['titulo']);
         $this->assertSame($usuario->id, $json['vendedor_por_defecto']);
         $this->assertTrue($json['vendedores'][0]['mapeado']);

@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import NavbarSearch from '@/Components/NavbarSearch';
+import { maxCuotas } from '@/lib/cuotas';
 
 const TOPBAR_MESSAGES = [
     {
@@ -11,15 +12,6 @@ const TOPBAR_MESSAGES = [
                 <path strokeLinecap="round" strokeLinejoin="round" d="M1.5 7.5A1.5 1.5 0 013 6h10.5A1.5 1.5 0 0115 7.5V15h1.379a1.5 1.5 0 011.06.44l1.62 1.62c.281.281.44.663.44 1.06V19.5a1.5 1.5 0 01-1.5 1.5H18" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5h2.625a1.5 1.5 0 011.2.6L21 14.25H15" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 19.5h1.5m0 0a2.25 2.25 0 104.5 0m-4.5 0a2.25 2.25 0 114.5 0m4.5 0h-4.5m4.5 0a2.25 2.25 0 104.5 0m-4.5 0a2.25 2.25 0 114.5 0" />
-            </svg>
-        ),
-    },
-    {
-        id: 'payments',
-        text: 'Hasta 6 cuotas',
-        icon: (
-            <svg className="h-3.5 w-3.5 md:h-4 md:w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M7 15h1m3 0h2m-8 4h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
             </svg>
         ),
     },
@@ -51,6 +43,16 @@ const formatPrice = (price) =>
         minimumFractionDigits: 0,
         maximumFractionDigits: 0,
     }).format(price);
+
+// "Hasta N cuotas": N sale de los planes de pago con tarjeta activos (props compartidas), no de un texto fijo. Sin planes, no se muestra.
+const CUOTAS_MESSAGE = {
+    id: 'payments',
+    icon: (
+        <svg className="h-3.5 w-3.5 md:h-4 md:w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M7 15h1m3 0h2m-8 4h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+        </svg>
+    ),
+};
 
 const FREE_SHIPPING_MESSAGE = {
     id: 'free-shipping',
@@ -143,13 +145,13 @@ export default function LandingHeader() {
 
     // El monto lo fija el admin; en 0 el envío gratis por monto está desactivado y no se muestra.
     const montoMinimo = props.configuracionEnvio?.montoMinimo ?? 0;
-    const topbarMessages = montoMinimo > 0
-        ? [
-            TOPBAR_MESSAGES[0],
-            { ...FREE_SHIPPING_MESSAGE, text: `Envío gratis a partir de ${formatPrice(montoMinimo)}` },
-            ...TOPBAR_MESSAGES.slice(1),
-        ]
-        : TOPBAR_MESSAGES;
+    const cuotas = maxCuotas(props.planesPagoTarjeta);
+    const topbarMessages = [
+        TOPBAR_MESSAGES[0],
+        ...(montoMinimo > 0 ? [{ ...FREE_SHIPPING_MESSAGE, text: `Envío gratis a partir de ${formatPrice(montoMinimo)}` }] : []),
+        ...(cuotas > 0 ? [{ ...CUOTAS_MESSAGE, text: `Hasta ${cuotas} ${cuotas === 1 ? 'cuota' : 'cuotas'} con tarjeta` }] : []),
+        ...TOPBAR_MESSAGES.slice(1),
+    ];
 
     useEffect(() => {
         document.body.style.overflow = menuOpen ? 'hidden' : '';
@@ -190,13 +192,13 @@ export default function LandingHeader() {
                 }
             `}</style>
 
-            <header className="sticky top-0 z-50">
+            <header className="sticky top-0 z-50 bg-[#6000ca] pt-[env(safe-area-inset-top)]">
                 {menuOpen && (
                     <div
                         id="mobile-navigation"
                         className="fixed inset-0 z-[60] flex h-[100dvh] flex-col bg-[#6000ca] [animation:chisperio-mobile-menu-enter_160ms_ease-out] motion-reduce:[animation:none] md:hidden"
                     >
-                        <div className="flex items-center justify-between px-5 py-4">
+                        <div className="flex items-center justify-between px-5 pb-4 pt-[calc(1rem+env(safe-area-inset-top))]">
                             <Link href="/" onClick={() => setMenuOpen(false)} aria-label="Ir al inicio">
                                 <Logo className="h-20" />
                             </Link>

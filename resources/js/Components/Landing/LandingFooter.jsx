@@ -2,7 +2,7 @@ import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 import { useWhatsAppSucursal } from '@/Context/WhatsAppSucursalContext';
 import ElegirSucursalModal from '@/Components/ElegirSucursalModal';
-import { WHATSAPP_SUCURSALES } from '@/lib/whatsapp';
+import { getSucursalesActivas } from '@/lib/whatsapp';
 
 const WHATSAPP_MESSAGE = '¡Hola! Quiero asesoramiento para mi evento.';
 
@@ -58,12 +58,13 @@ const SOCIALS = [
 ];
 
 // Una cuenta de Instagram por sucursal (mismo criterio que la sección de contacto).
-const SUCURSALES_INSTAGRAM = WHATSAPP_SUCURSALES.map((sucursal) => ({
-    id: sucursal.id,
-    nombre: sucursal.nombre,
-    detalle: sucursal.instagramHandle,
-    href: sucursal.instagram,
-}));
+const sucursalesInstagram = () =>
+    getSucursalesActivas().map((sucursal) => ({
+        id: sucursal.id,
+        nombre: sucursal.nombre,
+        detalle: sucursal.instagramHandle,
+        href: sucursal.instagram,
+    }));
 
 function FooterLink({ item, onWhatsApp }) {
     const className = 'group inline-flex w-fit items-center gap-2 text-left text-sm font-semibold text-white/65 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-4 focus-visible:ring-offset-[#1c1b1b]';
@@ -238,7 +239,7 @@ export default function LandingFooter() {
                 titulo="Elegí una sucursal"
                 subtitulo="Seguinos en la cuenta de Instagram de tu sucursal más cercana."
                 icono={InstagramIcon}
-                opciones={SUCURSALES_INSTAGRAM}
+                opciones={sucursalesInstagram()}
             />
         </footer>
     );

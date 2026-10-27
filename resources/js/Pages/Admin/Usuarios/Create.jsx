@@ -2,7 +2,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import InputError from '@/Components/InputError';
 import PasswordInput from '@/Components/PasswordInput';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { WHATSAPP_SUCURSALES } from '@/lib/whatsapp';
+import { getSucursalesActivas } from '@/lib/whatsapp';
 
 export default function Create() {
     const { data, setData, post, processing, errors } = useForm({
@@ -124,7 +124,7 @@ export default function Create() {
                                             className="block w-full rounded-xl border-gray-300 shadow-sm focus:border-[#6000ca] focus:ring focus:ring-[#6000ca] focus:ring-opacity-50 transition-all"
                                         >
                                             <option value="" disabled>Elegí una sucursal</option>
-                                            {WHATSAPP_SUCURSALES.map((s) => (
+                                            {getSucursalesActivas().map((s) => (
                                                 <option key={s.id} value={s.id}>{s.nombre}</option>
                                             ))}
                                         </select>

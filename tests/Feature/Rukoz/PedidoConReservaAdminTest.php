@@ -13,9 +13,9 @@ use App\Rukoz\EspejoStock;
 use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
-use RuntimeException;
 use Rukoz\CoreClient\Compensaciones\Compensacion;
 use Rukoz\CoreClient\Eventos\StockActualizado;
+use RuntimeException;
 use Tests\Support\CentralDePrueba;
 use Tests\TestCase;
 
@@ -46,7 +46,7 @@ class PedidoConReservaAdminTest extends TestCase
 
     private function comprar(array $items, array $extra = []): Pedido
     {
-        $respuesta = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente de prueba', 'cliente_telefono' => '1155550000', 'items' => $items, ...$extra]);
+        $respuesta = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente de prueba', 'cliente_provincia' => 'Buenos Aires', 'cliente_telefono' => '1155550000', 'items' => $items, ...$extra]);
         $respuesta->assertCreated();
 
         return Pedido::findOrFail($respuesta->json('id'));

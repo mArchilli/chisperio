@@ -1,12 +1,12 @@
 import Dropdown from '@/Components/Dropdown';
 import { Link, usePage } from '@inertiajs/react';
 import { useState, useEffect } from 'react';
-import { SUCURSAL_LABELS } from '@/lib/whatsapp';
+import { sucursalLabel as nombreDeSucursal } from '@/lib/whatsapp';
 
 export default function AuthenticatedLayout({ header, children }) {
     const user = usePage().props.auth.user;
     const isAdmin = user.role === 'admin';
-    const sucursalLabel = user.role === 'vendedor' ? SUCURSAL_LABELS[user.sucursal] : null;
+    const sucursalLabel = user.role === 'vendedor' ? nombreDeSucursal(user.sucursal) : null;
     const [sidebarOpen, setSidebarOpen] = useState(false);
     useEffect(() => {
         const previous = document.body.getAttribute('data-admin-panel');
@@ -111,6 +111,11 @@ export default function AuthenticatedLayout({ header, children }) {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-5.13a4 4 0 11-8 0 4 4 0 018 0zm6 3a4 4 0 10-8 0" />
             </svg>
         )}] : []),
+        ...(isAdmin ? [{ name: 'Sucursales', href: 'sucursales.index', current: 'sucursales.*', icon: (
+            <svg className={`h-5 w-5 flex-shrink-0 ${!sidebarCollapsed ? 'mr-3' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0zM15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+        )}] : []),
         ...(isAdmin ? [{ name: 'Envío Gratis', href: 'configuracion-envio.edit', current: 'configuracion-envio.*', icon: (
             <svg className={`h-5 w-5 flex-shrink-0 ${!sidebarCollapsed ? 'mr-3' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
@@ -124,7 +129,7 @@ export default function AuthenticatedLayout({ header, children }) {
             <div className={`fixed inset-0 z-50 lg:hidden ${sidebarOpen ? '' : 'hidden'}`}>
                 <div className="fixed inset-0 bg-gray-900 bg-opacity-50 backdrop-blur-sm transition-opacity" onClick={() => setSidebarOpen(false)}></div>
                 <div className="fixed inset-0 flex h-[100dvh] w-full flex-col bg-white">
-                    <div className="flex h-20 flex-shrink-0 items-center justify-between px-6 bg-[#6000ca]">
+                    <div className="flex h-[calc(5rem+env(safe-area-inset-top))] flex-shrink-0 items-center justify-between px-6 pt-[env(safe-area-inset-top)] bg-[#6000ca]">
                         <Link href="/">
                             <span className="text-white text-xl font-bold">Chisperio</span>
                         </Link>
@@ -311,7 +316,7 @@ export default function AuthenticatedLayout({ header, children }) {
             {/* Contenido principal */}
             <div className={`transition-all duration-300 ${sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-72'}`}>
                 {/* Barra superior móvil */}
-                <div className="sticky top-0 z-10 flex h-16 flex-shrink-0 bg-white shadow-sm lg:hidden">
+                <div className="sticky top-0 z-10 flex h-[calc(4rem+env(safe-area-inset-top))] flex-shrink-0 bg-white pt-[env(safe-area-inset-top)] shadow-sm lg:hidden">
                     <button
                         onClick={() => setSidebarOpen(true)}
                         className="m-2 rounded-lg bg-[#6000ca] px-3 text-white hover:bg-[#4f00a8] focus:outline-none focus:ring-2 focus:ring-[#6000ca] focus:ring-offset-2 transition-colors"

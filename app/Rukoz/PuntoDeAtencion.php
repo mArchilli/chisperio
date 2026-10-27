@@ -3,22 +3,22 @@
 namespace App\Rukoz;
 
 use App\Enums\Sucursal;
+use App\Services\SucursalesService;
 
 /**
  * Punto de atención del Central (`punto`: BA, CBA…) que le corresponde a un pedido de la web (11.4b).
  *
- * La web no decide el reparto acá: el pedido ya tiene su sucursal (la que sugiere la provincia del checkout —
- * `Sucursal::paraProvincia`, una sola regla para la tienda y el servidor— y que el cliente puede cambiar) y esta clase solo la
- * traduce al código del Central según `integracion.puntos`. Una sucursal sin código no manda `punto`: rige el predeterminado.
+ * La web no decide el reparto acá: el pedido ya tiene su sucursal (la que define la provincia del checkout —
+ * `Sucursal::paraProvincia`, una sola regla para la tienda y el servidor— o la oficina que eligió quien retira) y esta clase solo
+ * la traduce al código del Central: el que el admin cargó en «Sucursales» (y, si esa configuración no existe, `integracion.puntos`
+ * del entorno). Una sucursal sin código no manda `punto`: rige el predeterminado.
  */
 final class PuntoDeAtencion
 {
     /** El código de punto de una sucursal; `null` si no tiene (no se manda `punto`). */
     public static function codigoDe(?Sucursal $sucursal): ?string
     {
-        $codigo = trim((string) config('integracion.puntos.'.($sucursal ?? Sucursal::BuenosAires)->value));
-
-        return $codigo === '' ? null : $codigo;
+        return app(SucursalesService::class)->punto($sucursal ?? Sucursal::BuenosAires);
     }
 
     /** El código de punto que corresponde a una provincia (la regla del checkout). */

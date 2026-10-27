@@ -38,6 +38,9 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
             ],
+            // Sucursales configurables (nombre, WhatsApp, activa), qué sucursal atiende cada provincia y la sucursal por defecto: las usan el
+            // checkout, el footer, los selectores y los rótulos del admin (ver resources/js/lib/whatsapp.js).
+            'sucursalesConfig' => fn () => app(\App\Services\SucursalesService::class)->paraElFrontend(),
             'configuracionEnvio' => [
                 'montoMinimo' => fn () => (float) \App\Models\ConfiguracionEnvio::obtener()->monto_minimo,
             ],

@@ -2,12 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\DataTransferObjects\CalculoPedido;
 use App\Enums\EstadoPedido;
 use App\Enums\MotivoMovimientoStock;
 use App\Enums\Sucursal;
+use App\Enums\TipoEntrega;
 use App\Exceptions\StockInsuficienteException;
 use App\Exceptions\VarianteRequeridaException;
-use App\DataTransferObjects\CalculoPedido;
 use App\Models\Combo;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
@@ -15,9 +16,9 @@ use App\Models\Producto;
 use App\Models\ProductoVariante;
 use App\Rukoz\CheckoutCentral;
 use App\Rukoz\ConfirmacionDeVenta;
+use App\Rukoz\DatosDeEnvio;
 use App\Rukoz\ErroresDelCentral;
 use App\Rukoz\EspejoStock;
-use App\Rukoz\PedidoArmado;
 use App\Rukoz\PedidoParaCentral;
 use App\Rukoz\ReservaDePedido;
 use App\Services\CalculadoraPedido;
@@ -26,6 +27,7 @@ use App\Services\ComboPedidoResolver;
 use App\Services\PedidoEdicionService;
 use App\Services\PricingService;
 use App\Services\StockService;
+use App\Services\SucursalesService;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -284,6 +286,40 @@ class PedidoController extends Controller
     }
 
     /**
+     * Guarda solo los datos del cliente de un pedido (tarjeta «Datos del cliente» de la ficha). No toca las líneas: con reserva en
+     * el Central hace el PUT con las líneas actuales (ver PedidoEdicionService::actualizarCliente). Si cambiar la provincia pasa
+     * el pedido a la otra sucursal (y a su punto), se avisa.
+     */
+    public function actualizarCliente(Request $request, Pedido $pedido, PedidoEdicionService $edicionService)
+    {
+        $this->autorizarSucursal($request, $pedido);
+
+        if (! $pedido->esEditable()) {
+            throw ValidationException::withMessages(['estado' => PedidoEdicionService::motivoDeSoloLectura($pedido)]);
+        }
+
+        $validated = $request->validate(DatosDeEnvio::reglas());
+
+        $sucursalAntes = $pedido->sucursal;
+        $edicionService->actualizarCliente($pedido, $validated);
+        $pedido->refresh();
+
+        $mensaje = 'Datos del cliente guardados.';
+
+        if ($pedido->sucursal !== $sucursalAntes) {
+            $mensaje .= ' Por la provincia, el pedido pasó a la sucursal '.$pedido->sucursal?->label()
+                .($pedido->rukoz_punto ? ' (punto '.$pedido->rukoz_punto.' en el Sistema Central)' : '').'.';
+
+            // Un vendedor de la otra sucursal ya no lo ve: vuelve al listado en vez de a una ficha que le daría 403.
+            if (! $request->user()->esAdmin() && $pedido->sucursal !== $request->user()->sucursal) {
+                return redirect()->route('pedidos.index')->with('success', $mensaje);
+            }
+        }
+
+        return redirect()->route('pedidos.show', $pedido)->with('success', $mensaje);
+    }
+
+    /**
      * Update the estado of the specified resource.
      */
     public function cambiarEstado(Request $request, Pedido $pedido, StockService $stockService, CodigoDescuentoService $codigoDescuentoService, ReservaDePedido $reservaDePedido)
@@ -393,18 +429,28 @@ class PedidoController extends Controller
      */
     public function store(Request $request, StockService $stockService, CalculadoraPedido $calculadora, CodigoDescuentoService $codigoDescuentoService)
     {
+        // Checkout mínimo: nombre y teléfono siempre; provincia si es un envío; oficina (la sucursal) si es un retiro. DNI, ciudad,
+        // código postal y email ya no los pide la tienda: se aceptan como opcionales (un cliente con la versión vieja, o el admin) y
+        // el vendedor los completa antes de confirmar la venta. Sin `tipo_entrega` es un envío, como antes del checkout mínimo.
+        $esRetiro = $request->input('tipo_entrega') === TipoEntrega::Retiro->value;
+
         $validated = $request->validate([
-            'cliente_nombre' => 'required|string|max:255',
+            'tipo_entrega' => ['nullable', Rule::enum(TipoEntrega::class)],
+            'cliente_nombre' => 'required|string|min:2|max:255',
             'cliente_dni' => 'nullable|string|max:50',
-            'cliente_telefono' => 'nullable|string|max:50',
+            'cliente_telefono' => ['required', 'string', 'max:50', function (string $atributo, mixed $valor, \Closure $falla) {
+                if (strlen((string) preg_replace('/\D+/', '', (string) $valor)) < 8) {
+                    $falla('Ingresá un teléfono con al menos 8 dígitos (con característica).');
+                }
+            }],
             'cliente_email' => 'nullable|email|max:255',
-            'cliente_provincia' => 'nullable|string|max:255',
+            'cliente_provincia' => [$esRetiro ? 'nullable' : 'required', 'string', 'max:255'],
             'cliente_ciudad' => 'nullable|string|max:255',
             'cliente_codigo_postal' => 'nullable|string|max:20',
             'observaciones' => 'nullable|string',
-            // Sucursal con la que el cliente eligió coordinar (selector del checkout).
-            // Si no llega, la que corresponde a la provincia (Sucursal::paraProvincia; sin provincia, Buenos Aires, el número histórico).
-            'sucursal' => ['nullable', Rule::enum(Sucursal::class)],
+            // En un retiro, la oficina donde retira (una sucursal ACTIVA): define el WhatsApp, el punto y qué vendedor lo ve. En un
+            // envío el cliente NO elige sucursal: la define la provincia (Sucursal::paraProvincia) y lo que llegue acá se ignora.
+            'sucursal' => $esRetiro ? ['required', 'string', Rule::in(app(SucursalesService::class)->slugsActivos())] : ['nullable'],
             'codigo_descuento' => 'nullable|string',
             'plan_pago_tarjeta_id' => 'nullable|integer',
             // Un pedido puede ser solo de productos sueltos, solo de combos, o una
@@ -463,7 +509,7 @@ class PedidoController extends Controller
         // item suelto + un combo, o dos combos distintos) — se suman las cantidades
         // antes de validar, así el chequeo es sobre el total real que hace falta.
         $itemsParaValidarMerged = $itemsParaValidar
-            ->groupBy(fn ($item) => $item['producto_id'] . ':' . ($item['variante_id'] ?? 'null'))
+            ->groupBy(fn ($item) => $item['producto_id'].':'.($item['variante_id'] ?? 'null'))
             ->map(fn ($grupo) => [
                 'producto_id' => $grupo->first()['producto_id'],
                 'variante_id' => $grupo->first()['variante_id'],
@@ -504,16 +550,8 @@ class PedidoController extends Controller
                 $calculo = $calculadora->calcular($validated, bloquearCupon: true);
 
                 $pedido = Pedido::create([
-                    'cliente_nombre' => $validated['cliente_nombre'],
-                    'cliente_dni' => $validated['cliente_dni'] ?? null,
-                    'cliente_telefono' => $validated['cliente_telefono'] ?? null,
-                    'cliente_email' => $validated['cliente_email'] ?? null,
-                    'cliente_provincia' => $validated['cliente_provincia'] ?? null,
-                    'cliente_ciudad' => $validated['cliente_ciudad'] ?? null,
-                    'cliente_codigo_postal' => $validated['cliente_codigo_postal'] ?? null,
-                    'observaciones' => $validated['observaciones'] ?? null,
+                    ...$this->datosDelCliente($validated),
                     'estado' => EstadoPedido::Pendiente,
-                    'sucursal' => Sucursal::tryFrom($validated['sucursal'] ?? '') ?? Sucursal::paraProvincia($validated['cliente_provincia'] ?? null),
                     ...$calculo->atributosPedido(),
                 ]);
 
@@ -577,16 +615,8 @@ class PedidoController extends Controller
         $armador = app(PedidoParaCentral::class);
 
         $datosPedido = [
-            'cliente_nombre' => $validated['cliente_nombre'],
-            'cliente_dni' => $validated['cliente_dni'] ?? null,
-            'cliente_telefono' => $validated['cliente_telefono'] ?? null,
-            'cliente_email' => $validated['cliente_email'] ?? null,
-            'cliente_provincia' => $validated['cliente_provincia'] ?? null,
-            'cliente_ciudad' => $validated['cliente_ciudad'] ?? null,
-            'cliente_codigo_postal' => $validated['cliente_codigo_postal'] ?? null,
-            'observaciones' => $validated['observaciones'] ?? null,
+            ...$this->datosDelCliente($validated),
             'estado' => EstadoPedido::Pendiente,
-            'sucursal' => Sucursal::tryFrom($validated['sucursal'] ?? '') ?? Sucursal::paraProvincia($validated['cliente_provincia'] ?? null),
             ...$calculo->atributosPedido(),
         ];
 
@@ -710,6 +740,34 @@ class PedidoController extends Controller
     }
 
     /**
+     * Cliente, entrega y sucursal del pedido a partir del request validado. En un retiro no hay provincia (el pedido va a la oficina
+     * elegida) y la sucursal es esa oficina; en un envío la sucursal la define la provincia según la asignación configurada.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function datosDelCliente(array $validated): array
+    {
+        $tipo = TipoEntrega::tryFrom($validated['tipo_entrega'] ?? '') ?? TipoEntrega::Envio;
+        $provincia = $tipo === TipoEntrega::Retiro ? null : ($validated['cliente_provincia'] ?? null);
+
+        return [
+            'cliente_nombre' => $validated['cliente_nombre'],
+            'cliente_dni' => $validated['cliente_dni'] ?? null,
+            'cliente_telefono' => $validated['cliente_telefono'] ?? null,
+            'cliente_email' => $validated['cliente_email'] ?? null,
+            'cliente_provincia' => $provincia,
+            'cliente_ciudad' => $validated['cliente_ciudad'] ?? null,
+            'cliente_codigo_postal' => $validated['cliente_codigo_postal'] ?? null,
+            'observaciones' => $validated['observaciones'] ?? null,
+            'tipo_entrega' => $tipo,
+            'sucursal' => $tipo === TipoEntrega::Retiro
+                ? (Sucursal::tryFrom($validated['sucursal'] ?? '') ?? Sucursal::paraProvincia(null))
+                : Sucursal::paraProvincia($provincia),
+        ];
+    }
+
+    /**
      * Resuelve una línea de combo del request contra su receta (ver ComboPedidoResolver,
      * compartido con la edición de pedidos).
      */
@@ -738,7 +796,7 @@ class PedidoController extends Controller
 
             // Con variante se nombra el color: "Chispa PULY (Dorada)", así el cliente sabe cuál sacar o ajustar.
             if (! empty($faltante['variante_id']) && $colores->has($faltante['variante_id'])) {
-                $titulo .= ' (' . $colores->get($faltante['variante_id']) . ')';
+                $titulo .= ' ('.$colores->get($faltante['variante_id']).')';
             }
 
             // Una lista por producto: dos colores del mismo producto sin stock no se pisan entre sí.

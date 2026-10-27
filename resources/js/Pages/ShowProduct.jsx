@@ -222,7 +222,7 @@ export default function ShowProduct({ producto, relacionados, resenas = [], canL
     const [qty, setQty] = useState(() => qtyInicialDesdeUrl(producto));
     const [toast, setToast] = useState(null);
     const [planPagoId, setPlanPagoId] = useState(null);
-    const { addToCart: addToCartContext, setFormaPago } = useCart();
+    const { addToCart: addToCartContext } = useCart();
 
     // Meta Pixel: una vez por producto visto (Inertia reusa este componente al ir de
     // una ficha a otra, por eso depende del id). Precio de lista unitario, sin opciones.
@@ -342,10 +342,10 @@ export default function ShowProduct({ producto, relacionados, resenas = [], canL
     const repartoIncompleto = repartoActivo && sumAsignado !== qty;
     const precioBaseUnitario = redondear2(precioInfo.precioFinal + precioInfo.addonsTotal);
 
-    // Simulador de recargo por tarjeta: toggle (clickear el plan ya elegido lo
-    // deselecciona). Corre sobre el total de ESTE producto (precio final por unidad,
-    // ya con variante/add-ons, multiplicado por la cantidad elegida) — no sobre el
-    // total del carrito, eso se simula recién en el paso de Carrito/Checkout.
+    // Simulador de cuotas con tarjeta: toggle (clickear el plan ya elegido lo deselecciona). Es solo
+    // informativo: corre sobre el total de ESTE producto (precio final por unidad, ya con variante/add-ons,
+    // multiplicado por la cantidad elegida) y no escribe nada en el carrito — la forma de pago se coordina
+    // por WhatsApp, y el carrito/checkout muestran las cuotas sobre su propio total (InfoCuotas).
     const planesPagoActivos = planesPagoTarjeta ?? [];
     const planPagoSeleccionado = planesPagoActivos.find((p) => p.id === planPagoId) ?? null;
     const totalProductoActual = useMemo(() => {
@@ -363,16 +363,7 @@ export default function ShowProduct({ producto, relacionados, resenas = [], canL
         () => (planPagoSeleccionado ? calcularRecargoPago(totalProductoActual, planPagoSeleccionado) : null),
         [planPagoSeleccionado, totalProductoActual],
     );
-    // Además de la simulación local (recargoInfo, sobre el total de este producto),
-    // deja/quita la forma de pago sugerida para todo el pedido (CartContext) — la
-    // lee el carrito y el checkout para el total final (paso 4), y el cliente la
-    // puede cambiar después. Un click en otro producto con otro plan reemplaza la
-    // sugerencia anterior, no se acumulan planes de productos distintos.
-    const togglePlanPago = (id) => {
-        const siguienteId = planPagoId === id ? null : id;
-        setPlanPagoId(siguienteId);
-        setFormaPago(planesPagoActivos.find((plan) => plan.id === siguienteId) ?? null);
-    };
+    const togglePlanPago = (id) => setPlanPagoId(planPagoId === id ? null : id);
 
     // Reclampea qty si no hay stock (entre todos los colores) para la cantidad tildada.
     useEffect(() => {
@@ -889,7 +880,7 @@ export default function ShowProduct({ producto, relacionados, resenas = [], canL
                 <div
                     role="status"
                     aria-live="polite"
-                    className="fixed bottom-24 left-1/2 z-[100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg bg-[#1c1b1b] px-4 py-3 text-xs text-white shadow-xl md:bottom-8"
+                    className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] left-1/2 z-[100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg bg-[#1c1b1b] px-4 py-3 text-xs text-white shadow-xl md:bottom-8"
                 >
                     <span className="min-w-0">{toast}</span>
                     <Link

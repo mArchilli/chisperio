@@ -23,13 +23,15 @@ class StockServiceTest extends TestCase
     {
         parent::setUp();
 
-        $this->service = new StockService();
+        $this->service = new StockService;
     }
 
     private function crearPedidoCon(Producto $producto, int $cantidad): Pedido
     {
         $pedido = Pedido::create([
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => 0,
             'total' => 0,
             'estado' => EstadoPedido::Pendiente,
@@ -52,6 +54,8 @@ class StockServiceTest extends TestCase
 
         $pedido = Pedido::create([
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => 0,
             'total' => 0,
             'estado' => EstadoPedido::Pendiente,
@@ -170,6 +174,8 @@ class StockServiceTest extends TestCase
 
         $pedido = Pedido::create([
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => 0,
             'total' => 0,
             'estado' => EstadoPedido::Pendiente,

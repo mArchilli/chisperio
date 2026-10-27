@@ -20,6 +20,8 @@ class LimiteDeRequestsTest extends TestCase
     {
         return $this->withServerVariables(['REMOTE_ADDR' => $ip])->postJson('/checkout', [
             'cliente_nombre' => 'Cliente',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'items' => [['producto_id' => $producto->id, 'cantidad' => 1]],
         ]);
     }

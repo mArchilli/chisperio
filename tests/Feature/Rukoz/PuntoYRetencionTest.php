@@ -66,7 +66,7 @@ class PuntoYRetencionTest extends TestCase
     private function comprar(array $extra = []): Pedido
     {
         $producto = Producto::factory()->create(['titulo' => 'Chispa', 'precio' => 1000, 'stock' => 50]);
-        $respuesta = $this->postJson('/checkout', ['cliente_nombre' => 'PRUEBA 11.4b', 'cliente_telefono' => '1155550000', 'items' => [['producto_id' => $producto->id, 'cantidad' => 2]], ...$extra]);
+        $respuesta = $this->postJson('/checkout', ['cliente_nombre' => 'PRUEBA 11.4b', 'cliente_provincia' => 'Buenos Aires', 'cliente_telefono' => '1155550000', 'cliente_dni' => '30111222', 'cliente_ciudad' => 'Rosario', 'cliente_codigo_postal' => '2000', 'items' => [['producto_id' => $producto->id, 'cantidad' => 2]], ...$extra]);
         $respuesta->assertCreated();
 
         return Pedido::findOrFail($respuesta->json('id'));
@@ -88,6 +88,13 @@ class PuntoYRetencionTest extends TestCase
         return $this->actingAs($usuario ?? User::factory()->create())->put(route('pedidos.update', $pedido), [
             'cliente_nombre' => $pedido->cliente_nombre, 'cliente_telefono' => $pedido->cliente_telefono, 'cliente_provincia' => $pedido->cliente_provincia, 'items' => $items, ...$extra,
         ]);
+    }
+
+    /** Cambia el código de punto de Córdoba en la configuración de sucursales (antes salía de `integracion.puntos`). */
+    private function puntoDeCordoba(string $codigo): void
+    {
+        \App\Models\SucursalDeAtencion::where('slug', 'cordoba')->update(['punto' => $codigo === '' ? null : $codigo]);
+        app(\App\Services\SucursalesService::class)->olvidar();
     }
 
     private function referencias(): array
@@ -151,12 +158,20 @@ class PuntoYRetencionTest extends TestCase
         $this->assertSame('CBA', $this->ultimo('POST', '#^/pedidos$#')['punto']);
     }
 
-    public function test_la_sucursal_que_elige_el_cliente_gana_sobre_la_sugerida_por_la_provincia(): void
+    public function test_en_un_envio_la_sucursal_la_define_la_provincia_y_lo_que_mande_el_cliente_se_ignora(): void
     {
-        // Vive en Córdoba pero eligió coordinar con Buenos Aires: el selector del checkout manda.
+        // Antes el cliente podía elegir otra sucursal; ahora la provincia manda (en un retiro sí elige la oficina).
         $this->comprar(['cliente_provincia' => 'Córdoba', 'sucursal' => 'buenos-aires']);
 
-        $this->assertSame('BA', $this->ultimo('POST', '#^/pedidos$#')['punto']);
+        $this->assertSame('CBA', $this->ultimo('POST', '#^/pedidos$#')['punto']);
+    }
+
+    public function test_en_un_retiro_el_punto_es_el_de_la_oficina_elegida(): void
+    {
+        $pedido = $this->comprar(['tipo_entrega' => 'retiro', 'cliente_provincia' => null, 'sucursal' => 'cordoba']);
+
+        $this->assertSame('CBA', $this->ultimo('POST', '#^/pedidos$#')['punto']);
+        $this->assertSame(Sucursal::Cordoba, $pedido->sucursal);
     }
 
     public function test_el_envio_gratis_sigue_en_las_observaciones(): void
@@ -172,7 +187,7 @@ class PuntoYRetencionTest extends TestCase
 
     public function test_una_sucursal_sin_codigo_configurado_no_manda_punto_y_rige_el_predeterminado(): void
     {
-        config(['integracion.puntos.cordoba' => '']);
+        $this->puntoDeCordoba('');
 
         $pedido = $this->comprar(['cliente_provincia' => 'Córdoba', 'sucursal' => 'cordoba']);
 
@@ -182,10 +197,10 @@ class PuntoYRetencionTest extends TestCase
 
     public function test_un_codigo_que_el_central_no_tiene_no_crea_el_pedido(): void
     {
-        config(['integracion.puntos.cordoba' => 'NQN']);
+        $this->puntoDeCordoba('NQN');
         $producto = Producto::factory()->create(['precio' => 1000, 'stock' => 5]);
 
-        $this->postJson('/checkout', ['cliente_nombre' => 'PRUEBA 11.4b', 'cliente_provincia' => 'Córdoba', 'sucursal' => 'cordoba', 'items' => [['producto_id' => $producto->id, 'cantidad' => 1]]])
+        $this->postJson('/checkout', ['cliente_nombre' => 'PRUEBA 11.4b', 'cliente_telefono' => '1155550000', 'cliente_dni' => '30111222', 'cliente_ciudad' => 'Rosario', 'cliente_codigo_postal' => '2000', 'cliente_provincia' => 'Córdoba', 'sucursal' => 'cordoba', 'items' => [['producto_id' => $producto->id, 'cantidad' => 1]]])
             ->assertStatus(422);
 
         $this->assertSame(0, Pedido::count());
@@ -217,14 +232,17 @@ class PuntoYRetencionTest extends TestCase
         $this->assertSame('BA', $pedido->fresh()->rukoz_punto);
     }
 
-    public function test_editar_sin_cambiar_la_provincia_conserva_la_sucursal_que_eligio_el_cliente(): void
+    public function test_editar_sin_cambiar_la_provincia_conserva_la_sucursal_del_pedido(): void
     {
-        $pedido = $this->comprar(['cliente_provincia' => 'Córdoba', 'sucursal' => 'buenos-aires']);
+        // El pedido se creó cuando Córdoba la atendía su sucursal; después el admin reasignó la provincia. Editar otra cosa no lo mueve.
+        $pedido = $this->comprar(['cliente_provincia' => 'Córdoba']);
+        \App\Models\SucursalProvincia::where('provincia', 'Córdoba')->update(['sucursal_id' => \App\Models\SucursalDeAtencion::where('slug', 'buenos-aires')->value('id')]);
+        app(\App\Services\SucursalesService::class)->olvidar();
 
         $this->editar($pedido, ['observaciones' => 'Entregar por la tarde'])->assertSessionHasNoErrors();
 
-        $this->assertSame('BA', $this->ultimo('PUT', '#^/pedidos/#')['punto']);
-        $this->assertSame(Sucursal::BuenosAires, $pedido->fresh()->sucursal);
+        $this->assertSame('CBA', $this->ultimo('PUT', '#^/pedidos/#')['punto']);
+        $this->assertSame(Sucursal::Cordoba, $pedido->fresh()->sucursal);
     }
 
     public function test_cambiar_de_provincia_dentro_de_la_misma_sucursal_no_cambia_el_punto(): void
@@ -253,7 +271,7 @@ class PuntoYRetencionTest extends TestCase
     public function test_si_el_central_rechaza_el_punto_en_la_edicion_no_se_guarda_nada(): void
     {
         $pedido = $this->comprar(['cliente_provincia' => 'Buenos Aires', 'sucursal' => 'buenos-aires']);
-        config(['integracion.puntos.cordoba' => 'NQN']);
+        $this->puntoDeCordoba('NQN');
 
         $this->editar($pedido, ['cliente_provincia' => 'Córdoba'])->assertSessionHasErrors('estado');
 
@@ -357,7 +375,7 @@ class PuntoYRetencionTest extends TestCase
         // Reserva anterior a la 11.4b (sin punto guardado) y un código mal configurado: lo decide el Central y la web lo explica.
         $pedido = $this->comprar(['cliente_provincia' => 'Córdoba', 'sucursal' => 'cordoba']);
         $pedido->forceFill(['rukoz_punto' => null])->save();
-        config(['integracion.puntos.cordoba' => 'NQN']);
+        $this->puntoDeCordoba('NQN');
 
         $mensaje = $this->confirmar($pedido)->assertSessionHasErrors('confirmacion')->baseResponse->getSession()->get('errors')->first('confirmacion');
         $this->assertStringContainsString('«NQN»', $mensaje);
@@ -449,7 +467,7 @@ class PuntoYRetencionTest extends TestCase
 
     public function test_integracion_estado_marca_como_error_un_codigo_que_el_central_no_tiene(): void
     {
-        config(['integracion.puntos.cordoba' => 'NQN']);
+        $this->puntoDeCordoba('NQN');
 
         $codigo = Artisan::call('chisperio:integracion-estado');
         $salida = preg_replace('/\s+/', ' ', Artisan::output());

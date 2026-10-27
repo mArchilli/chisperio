@@ -33,7 +33,7 @@ export default function ImageLightbox({ src, alt, onClose }) {
 
     return (
         <div
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 sm:p-8 animate-fadeIn"
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-8 animate-fadeIn"
             onClick={onClose}
             role="dialog"
             aria-modal="true"

@@ -42,6 +42,8 @@ class PedidoComboVistasTest extends TestCase
     {
         $respuesta = $this->postJson('/checkout', [
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'items' => $items,
             'combos' => array_map(fn (Combo $combo) => ['combo_id' => $combo->id, 'cantidad' => 1], $combos),
         ]);
@@ -165,6 +167,8 @@ class PedidoComboVistasTest extends TestCase
         // Quitar el producto suelto: queda solo el combo con envío gratis.
         $this->actingAs($admin)->put(route('pedidos.update', $pedido), [
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             // Igual que la pantalla de edición: manda la variante actual de cada componente del combo.
             'items' => [[
                 'id' => $combo->id,

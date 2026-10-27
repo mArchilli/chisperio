@@ -40,13 +40,14 @@ class PedidoSucursalTest extends TestCase
 
     /* ─── Checkout: persistencia de la sucursal ─────────────────────────────── */
 
-    public function test_checkout_persiste_la_sucursal_elegida(): void
+    public function test_checkout_persiste_la_sucursal_de_la_provincia(): void
     {
         $producto = Producto::factory()->create(['precio' => 500, 'stock' => 10]);
 
         $response = $this->postJson('/checkout', [
             'cliente_nombre' => 'Cliente Córdoba',
-            'sucursal' => 'cordoba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Córdoba',
             'items' => [['producto_id' => $producto->id, 'cantidad' => 1]],
         ]);
 
@@ -60,6 +61,8 @@ class PedidoSucursalTest extends TestCase
 
         $response = $this->postJson('/checkout', [
             'cliente_nombre' => 'Cliente sin sucursal',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'items' => [['producto_id' => $producto->id, 'cantidad' => 1]],
         ]);
 
@@ -67,12 +70,14 @@ class PedidoSucursalTest extends TestCase
         $this->assertSame(Sucursal::BuenosAires, Pedido::firstOrFail()->sucursal);
     }
 
-    public function test_checkout_con_sucursal_invalida_se_rechaza(): void
+    public function test_checkout_de_retiro_con_oficina_invalida_se_rechaza(): void
     {
         $producto = Producto::factory()->create(['precio' => 500, 'stock' => 10]);
 
         $response = $this->postJson('/checkout', [
             'cliente_nombre' => 'Cliente',
+            'cliente_telefono' => '1155550000',
+            'tipo_entrega' => 'retiro',
             'sucursal' => 'mendoza',
             'items' => [['producto_id' => $producto->id, 'cantidad' => 1]],
         ]);

@@ -52,7 +52,7 @@ class EstadosDesdeCentralTest extends TestCase
     private function reservado(array $extra = []): Pedido
     {
         $producto = Producto::factory()->create(['titulo' => 'Chispa', 'precio' => 1000, 'stock' => 50]);
-        $id = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente', 'items' => [['producto_id' => $producto->id, 'cantidad' => 2]], ...$extra])->assertCreated()->json('id');
+        $id = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente', 'cliente_telefono' => '1155550000', 'cliente_dni' => '30111222', 'cliente_ciudad' => 'Rosario', 'cliente_codigo_postal' => '2000', 'cliente_provincia' => 'Buenos Aires', 'items' => [['producto_id' => $producto->id, 'cantidad' => 2]], ...$extra])->assertCreated()->json('id');
 
         return Pedido::findOrFail($id);
     }

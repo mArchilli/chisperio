@@ -21,9 +21,9 @@ class PedidoComboCheckoutTest extends TestCase
         return array_merge([
             'cliente_nombre' => 'Cliente de prueba',
             'cliente_dni' => null,
-            'cliente_telefono' => null,
+            'cliente_telefono' => '1155550000',
             'cliente_email' => null,
-            'cliente_provincia' => null,
+            'cliente_provincia' => 'Buenos Aires',
             'cliente_ciudad' => null,
             'cliente_codigo_postal' => null,
             'observaciones' => null,

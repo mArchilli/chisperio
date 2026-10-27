@@ -25,6 +25,8 @@ class CodigoDescuentoIdempotenciaTest extends TestCase
     {
         return Pedido::create([
             'cliente_nombre' => 'Cliente',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => 1000,
             'total' => 900,
             'estado' => EstadoPedido::Pendiente,
@@ -113,6 +115,8 @@ class CodigoDescuentoIdempotenciaTest extends TestCase
 
         $response = $this->postJson('/checkout', [
             'cliente_nombre' => 'Cliente',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'codigo_descuento' => 'UNA',
             'items' => [['producto_id' => $producto->id, 'cantidad' => 1]],
         ]);
@@ -136,11 +140,15 @@ class CodigoDescuentoIdempotenciaTest extends TestCase
 
         $id = $this->postJson('/checkout', [
             'cliente_nombre' => 'Cliente',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'codigo_descuento' => 'UNA',
             'items' => [['producto_id' => $producto->id, 'cantidad' => 1]],
         ])->json('id');
         $otro = $this->postJson('/checkout', [
             'cliente_nombre' => 'Otro',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'codigo_descuento' => 'UNA',
             'items' => [['producto_id' => $producto->id, 'cantidad' => 1]],
         ])->json('id');

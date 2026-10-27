@@ -39,6 +39,7 @@ class PedidoEdicionTest extends TestCase
     {
         $response = $this->postJson('/checkout', [
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_provincia' => 'Buenos Aires',
             'cliente_telefono' => '11 2345-6789',
             'items' => $items,
             ...$extra,
@@ -205,6 +206,7 @@ class PedidoEdicionTest extends TestCase
 
         $this->editar($pedido, $this->payload($pedido, [], [
             'cliente_nombre' => 'Nombre corregido',
+            'cliente_provincia' => 'Buenos Aires',
             'cliente_telefono' => '351 555-1234',
             'cliente_ciudad' => 'Córdoba',
             'observaciones' => 'Entregar por la tarde',
@@ -545,7 +547,7 @@ class PedidoEdicionTest extends TestCase
     public function test_un_vendedor_puede_editar_pedidos_de_su_sucursal(): void
     {
         $producto = Producto::factory()->create(['precio' => 1000, 'stock' => 10]);
-        $pedido = $this->comprar([['producto_id' => $producto->id, 'cantidad' => 1]], ['sucursal' => 'cordoba']);
+        $pedido = $this->comprar([['producto_id' => $producto->id, 'cantidad' => 1]], ['cliente_provincia' => 'Córdoba']);
         $vendedor = User::factory()->vendedor()->create(['sucursal' => Sucursal::Cordoba]);
 
         $this->actingAs($vendedor)->get(route('pedidos.edit', $pedido))->assertOk();

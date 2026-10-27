@@ -57,7 +57,7 @@ export default function WhatsAppButton() {
     const showCallout = calloutReady && !calloutDismissed;
 
     return (
-        <div className="fixed bottom-6 md:bottom-8 right-4 md:right-8 z-40">
+        <div className="fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] md:bottom-8 right-4 md:right-8 z-40">
             {/* Leyenda: aparece sola un instante después de que el botón se muestra,
                 se puede cerrar con la cruz y queda cerrada por el resto de la sesión. */}
             {showCallout && (

@@ -3,7 +3,7 @@ import { Head, Link } from '@inertiajs/react';
 import LandingHeader from '@/Components/Landing/LandingHeader';
 import LandingFooter from '@/Components/Landing/LandingFooter';
 import { useWhatsAppSucursal } from '@/Context/WhatsAppSucursalContext';
-import { buildOrderMessage, abrirWhatsApp, getSucursal } from '@/lib/whatsapp';
+import { buildOrderMessage, abrirWhatsApp, getSucursal, mensajeRecordado } from '@/lib/whatsapp';
 import { track, productContentId, comboContentId, CURRENCY } from '@/lib/pixel';
 
 const STEPS = [
@@ -15,12 +15,27 @@ const STEPS = [
     {
         n: '02',
         title: 'Coordinamos pago y envío',
-        body: 'Acordamos el medio de pago y la modalidad de entrega según tu zona.',
+        body: 'Acordamos el medio de pago y te pedimos tu DNI y los datos de entrega.',
     },
     {
         n: '03',
         title: 'Tu pedido en camino',
         body: 'Una vez confirmado el pago, preparamos y despachamos tu compra.',
+    },
+];
+
+// Retiro en oficina: no hay datos de entrega ni despacho.
+const STEPS_RETIRO = [
+    STEPS[0],
+    {
+        n: '02',
+        title: 'Coordinamos el pago',
+        body: 'Acordamos el medio de pago y el horario para que pases a retirar.',
+    },
+    {
+        n: '03',
+        title: 'Pasás a retirarlo',
+        body: 'Te avisamos por WhatsApp cuando tu pedido esté listo en la oficina.',
     },
 ];
 
@@ -31,13 +46,20 @@ export default function ConfirmacionPedido({ canLogin }) {
     // Si no está —pedido viejo, sessionStorage limpiado— el botón cae al modal
     // de selección de sucursal en vez de abrir un número fijo.
     const [sucursal, setSucursal] = useState(null);
+    const [esRetiro, setEsRetiro] = useState(false);
 
     useEffect(() => {
-        const stored = sessionStorage.getItem('chisperio_last_order');
-        if (!stored) return;
-
         try {
-            setMessage(buildOrderMessage(JSON.parse(stored)));
+            const stored = sessionStorage.getItem('chisperio_last_order');
+            const pedido = stored ? JSON.parse(stored) : null;
+
+            // El mensaje completo (con nombre y teléfono) solo está en memoria, no en sessionStorage: sobrevive a la navegación
+            // pero no a recargar la página. Tras recargar se arma uno sin datos personales con lo que sí se guardó.
+            const mensaje = mensajeRecordado() ?? (pedido ? buildOrderMessage(pedido) : null);
+            if (!mensaje) return;
+
+            setMessage(mensaje);
+            setEsRetiro(pedido?.entrega?.tipo === 'retiro');
             const sucursalId = sessionStorage.getItem('chisperio_last_sucursal');
             if (sucursalId) setSucursal(getSucursal(sucursalId));
         } catch {
@@ -50,8 +72,8 @@ export default function ConfirmacionPedido({ canLogin }) {
     // Meta Pixel: Purchase una sola vez por pedido. Solo corre al montar la página (el
     // botón de reenvío no lo dispara). La marca en localStorage se chequea ANTES de
     // disparar y se escribe inmediatamente DESPUÉS, así una recarga no lo repite.
-    // `value` = `total` del pedido en el servidor (subtotal menos descuento), SIN el recargo
-    // por cuotas con tarjeta, a propósito: coincide con el InitiateCheckout de Checkout.jsx.
+    // `value` = `total` del pedido en el servidor (subtotal menos descuento): coincide con el
+    // InitiateCheckout de Checkout.jsx.
     useEffect(() => {
         try {
             const ref = JSON.parse(sessionStorage.getItem('chisperio_last_order_ref'));
@@ -121,7 +143,7 @@ export default function ConfirmacionPedido({ canLogin }) {
 
                     {/* Pasos */}
                     <div className="space-y-6 mb-10">
-                        {STEPS.map(({ n, title, body }) => (
+                        {(esRetiro ? STEPS_RETIRO : STEPS).map(({ n, title, body }) => (
                             <div key={n} className="flex gap-5">
                                 <span className="text-xs font-black text-[#6000ca] tracking-widest pt-0.5 w-5 flex-shrink-0 select-none">
                                     {n}
