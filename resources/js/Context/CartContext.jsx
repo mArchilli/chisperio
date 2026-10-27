@@ -1,10 +1,9 @@
-import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { resolverPrecio, redondear2 } from '@/lib/pricing';
 import { cantidadMaxima } from '@/lib/stock';
 import { stockDisponibleCombo } from '@/lib/combo';
 import { envioGratisPorCombo as calcularEnvioGratisPorCombo, hayComboConEnvioGratis as calcularHayComboConEnvioGratis } from '@/lib/envioGratis';
-import { calcular as calcularRecargoPago } from '@/lib/recargoPago';
 import { track, itemEventParams } from '@/lib/pixel';
 
 const CartContext = createContext(null);
@@ -13,7 +12,6 @@ const STORAGE_KEY_CODIGO = 'chisperio_cart_codigo';
 
 // El endpoint de validación respondió 429 (throttle por IP): se muestra un aviso amable.
 class CodigoLimitadoError extends Error {}
-const STORAGE_KEY_FORMA_PAGO = 'chisperio_forma_pago';
 
 /**
  * Subconjunto de `producto` que necesita resolverPrecio (precio base, escalas,
@@ -238,30 +236,89 @@ function loadCodigoFromStorage() {
 }
 
 /**
- * Snapshot de un plan de pago con tarjeta (ver planesPagoTarjeta en
- * HandleInertiaRequests) tal cual lo necesita recargoPago.js, para no depender
- * de que el objeto completo del plan siga vigente/activo en un render futuro.
+ * Tope de unidades de una línea (`null` = sin límite). Si el servidor ya informó el stock de esa
+ * línea (revisarStock) manda ese valor; si no, la foto del producto/combo que se guardó al agregarlo.
  */
-function snapshotPlanPago(plan) {
-    return {
-        planId: plan.planId ?? plan.id,
-        nombre: plan.nombre,
-        cuotas: plan.cuotas,
-        recargoPorcentaje: plan.recargoPorcentaje ?? plan.recargo_porcentaje,
-    };
+function topeDeLinea(item, stockServidor) {
+    if (Object.prototype.hasOwnProperty.call(stockServidor, item.lineKey)) return stockServidor[item.lineKey];
+    if (item.tipo === 'combo') return stockDisponibleCombo(item.combo, seleccionPorItem(item.selecciones));
+    return cantidadMaxima(item.producto, item.varianteId);
 }
 
-function loadFormaPagoFromStorage() {
-    try {
-        const raw = localStorage.getItem(STORAGE_KEY_FORMA_PAGO);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object') return null;
-        if (typeof parsed.planId === 'undefined' || typeof parsed.cuotas === 'undefined') return null;
-        return snapshotPlanPago(parsed);
-    } catch {
-        return null;
-    }
+/**
+ * Próximo escalón de precio por cantidad de un producto, para "Sumá N más y pagás $X c/u".
+ * `cantidadTotal` son las unidades de ese producto sumando todas sus líneas (así define el tramo
+ * el checkout). El precio sale de resolverPrecio en la cantidad del escalón, así que incluye la
+ * oferta vigente y las opciones de la línea (color y personalizaciones). `null` si ya está en el
+ * último escalón o si el siguiente no baja el precio (una oferta acotada a otro escalón, por ejemplo).
+ */
+function escalonSiguiente(item, cantidadTotal, precioActual) {
+    const siguiente = (item.producto.escalas_precio ?? [])
+        .map((escala) => Number(escala.cantidad_minima))
+        .filter((minima) => minima > cantidadTotal)
+        .sort((a, b) => a - b)[0];
+
+    if (siguiente === undefined) return null;
+
+    const precioUnitario = resolverPrecio(
+        item.producto,
+        item.cantidad,
+        item.varianteId,
+        item.addons.map((a) => a.addon_id),
+        siguiente
+    ).precioFinalConOpciones;
+
+    return precioUnitario < precioActual ? { faltan: siguiente - cantidadTotal, precioUnitario } : null;
+}
+
+/**
+ * Cruza las líneas del carrito con lo que informó el servidor ({ [lineKey]: { key, disponible } },
+ * `null` = sin límite) y devuelve el tope de cada línea, las líneas con la cantidad ya ajustada y
+ * qué se ajustó o se agotó. Las líneas del mismo producto y color (que solo difieren en
+ * personalizaciones) comparten el mismo stock: se reparte en orden y la suma nunca lo supera. Una
+ * línea agotada conserva su cantidad (el cliente la saca a mano); una con menos stock que lo
+ * pedido baja a lo que queda.
+ */
+function aplicarStockDelServidor(items, lineas) {
+    const topes = {};
+    const restante = {};
+    const ajustes = [];
+    const agotados = [];
+
+    const nuevos = items.map((item) => {
+        const info = lineas[item.lineKey];
+        if (!info) return item;
+
+        if (info.disponible === null) {
+            topes[item.lineKey] = null;
+            return item;
+        }
+
+        let tope = info.disponible;
+
+        if (item.tipo !== 'combo') {
+            const pozo = `${item.producto_id}:${item.varianteId ?? ''}`;
+            restante[pozo] = restante[pozo] ?? info.disponible;
+            tope = restante[pozo];
+            restante[pozo] = Math.max(0, restante[pozo] - Math.min(item.cantidad, tope));
+        }
+
+        topes[item.lineKey] = tope;
+
+        if (tope <= 0) {
+            agotados.push({ lineKey: item.lineKey, titulo: item.titulo });
+            return item;
+        }
+
+        if (item.cantidad > tope) {
+            ajustes.push({ lineKey: item.lineKey, titulo: item.titulo, de: item.cantidad, a: tope });
+            return { ...item, cantidad: tope };
+        }
+
+        return item;
+    });
+
+    return { topes, nuevos, ajustes, agotados };
 }
 
 /**
@@ -323,6 +380,18 @@ async function revalidarLinea(item) {
 export function CartProvider({ children }) {
     const [items, setItems] = useState(loadFromStorage);
 
+    // Stock que informó el servidor para cada línea ({ [lineKey]: tope | null }), ver revisarStock. No se
+    // persiste: se vuelve a pedir cada vez que se abre el carrito, el drawer o el checkout. `avisosStock`
+    // guarda qué línea se ajustó y de cuánto a cuánto, para decírselo al cliente en la propia línea.
+    const [stockServidor, setStockServidor] = useState({});
+    const [avisosStock, setAvisosStock] = useState({});
+    const itemsRef = useRef(items);
+    itemsRef.current = items;
+    const stockServidorRef = useRef(stockServidor);
+    stockServidorRef.current = stockServidor;
+    const revisionEnCurso = useRef(null);
+    const ultimaRevision = useRef(0);
+
     // Estado del drawer flotante del carrito, compartido entre el ícono del navbar
     // (en mobile dispara este drawer en vez de navegar a /carrito, para no competir
     // por espacio con el botón flotante) y el botón flotante de CartButton.jsx.
@@ -347,6 +416,17 @@ export function CartProvider({ children }) {
     // `opciones.skipTrack`: no dispara el AddToCart del Meta Pixel. Lo usa quien agrega
     // varias líneas de una sola vez (reparto por colores de ShowProduct) y dispara un
     // único evento agrupado por su cuenta.
+    //
+    // La foto que trae una ficha recién cargada es más nueva que lo que el servidor haya informado
+    // antes de esa línea: por eso se descarta ese valor al agregar.
+    const olvidarStockDelServidor = useCallback((lineKey) => {
+        setStockServidor((prev) => {
+            if (!Object.prototype.hasOwnProperty.call(prev, lineKey)) return prev;
+            const { [lineKey]: _descartado, ...resto } = prev;
+            return resto;
+        });
+    }, []);
+
     const addToCart = useCallback((producto, qty = 1, opciones = {}) => {
         const { varianteId = null, variante = null, addons = [], colorPersonalizadoTexto = null, skipTrack = false } = opciones;
         const productoSnapshot = snapshotProducto(producto);
@@ -369,6 +449,8 @@ export function CartProvider({ children }) {
                 cantidad,
             }));
         }
+
+        olvidarStockDelServidor(lineKey);
 
         setItems((prev) => {
             const existing = prev.find((item) => item.lineKey === lineKey);
@@ -395,7 +477,7 @@ export function CartProvider({ children }) {
                 },
             ];
         });
-    }, []);
+    }, [olvidarStockDelServidor]);
 
     // Agrega un combo al carrito. `selecciones` es un array de
     // `{ comboItemId, productoId, varianteId, varianteNombre, varianteColorHex }`,
@@ -420,6 +502,8 @@ export function CartProvider({ children }) {
             }));
         }
 
+        olvidarStockDelServidor(lineKey);
+
         setItems((prev) => {
             const existing = prev.find((item) => item.lineKey === lineKey);
             if (existing) {
@@ -443,33 +527,108 @@ export function CartProvider({ children }) {
                 },
             ];
         });
+    }, [olvidarStockDelServidor]);
+
+    const quitarAviso = useCallback((lineKey) => {
+        setAvisosStock((prev) => {
+            if (!Object.prototype.hasOwnProperty.call(prev, lineKey)) return prev;
+            const { [lineKey]: _descartado, ...resto } = prev;
+            return resto;
+        });
     }, []);
 
     const removeFromCart = useCallback((lineKey) => {
         setItems((prev) => prev.filter((item) => item.lineKey !== lineKey));
-    }, []);
+        quitarAviso(lineKey);
+    }, [quitarAviso]);
 
-    // Capea al stock de la variante (si la línea tiene una) o del producto, cuando
-    // no es ilimitado. Para una línea de combo, capea al stock derivado de sus
-    // componentes (stockDisponibleCombo) en vez de cantidadMaxima. No hace nada si
-    // `qty` da 0 o menos: para vaciar una línea sin stock se usa removeFromCart, no
-    // bajar el contador a 0.
+    // Capea al stock de la línea (topeDeLinea: lo último que informó el servidor o, si no, la foto del
+    // producto — la variante si la línea tiene una, o el stock derivado de los componentes en un
+    // combo), cuando no es ilimitado. No hace nada si `qty` da 0 o menos: para vaciar una línea sin
+    // stock se usa removeFromCart, no bajar el contador a 0.
     const updateQty = useCallback((lineKey, qty) => {
         if (qty < 1) return;
+        quitarAviso(lineKey);
         setItems((prev) =>
             prev.map((item) => {
                 if (item.lineKey !== lineKey) return item;
-                if (item.tipo === 'combo') {
-                    const max = stockDisponibleCombo(item.combo, seleccionPorItem(item.selecciones));
-                    return { ...item, cantidad: max === null ? qty : Math.min(qty, max) };
-                }
-                const max = cantidadMaxima(item.producto, item.varianteId);
+                const max = topeDeLinea(item, stockServidorRef.current);
                 return { ...item, cantidad: max === null ? qty : Math.min(qty, max) };
             })
         );
-    }, []);
+    }, [quitarAviso]);
 
     const clearCart = useCallback(() => setItems([]), []);
+
+    /**
+     * Pide al servidor cuánto hay disponible HOY de cada línea (POST /api/carrito/stock: lee el espejo
+     * local de stock, sin tocar el Central) y lo aplica: una línea que pide más de lo que queda baja a
+     * lo que queda y se avisa; una agotada queda marcada (hayItemsSinStock bloquea el envío hasta que
+     * el cliente la saque); stock ilimitado / a pedido no se limita. Lo llaman el carrito, el drawer y el
+     * checkout al abrirse. Orientativo: si falla la red o el servidor responde 429, no pasa nada (el
+     * chequeo definitivo es el del checkout). Una consulta a la vez y no más de una cada pocos segundos.
+     */
+    const revisarStock = useCallback(() => {
+        const actuales = itemsRef.current;
+        if (actuales.length === 0) return Promise.resolve();
+        if (revisionEnCurso.current) return revisionEnCurso.current;
+        if (Date.now() - ultimaRevision.current < 3000) return Promise.resolve();
+
+        const cuerpo = {
+            items: actuales
+                .filter((item) => item.tipo !== 'combo')
+                .map((item) => ({ key: item.lineKey, producto_id: item.producto_id, variante_id: item.varianteId })),
+            combos: actuales
+                .filter((item) => item.tipo === 'combo')
+                .map((item) => ({
+                    key: item.lineKey,
+                    combo_id: item.combo_id,
+                    selecciones: (item.selecciones ?? []).map((s) => ({ combo_producto_id: s.comboItemId, variante_id: s.varianteId })),
+                })),
+        };
+
+        ultimaRevision.current = Date.now();
+        revisionEnCurso.current = (async () => {
+            try {
+                const response = await fetch('/api/carrito/stock', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify(cuerpo),
+                });
+                if (!response.ok) return;
+
+                const { lineas } = await response.json();
+                // El carrito pudo cambiar mientras tanto: se aplica sobre lo que hay ahora.
+                const porClave = Object.fromEntries((lineas ?? []).map((linea) => [linea.key, linea]));
+                const { topes, nuevos, ajustes, agotados } = aplicarStockDelServidor(itemsRef.current, porClave);
+
+                setStockServidor((prev) => ({ ...prev, ...topes }));
+                if (ajustes.length > 0) {
+                    setItems(nuevos);
+                    setAvisosStock((prev) => ({
+                        ...prev,
+                        ...Object.fromEntries(ajustes.map((a) => [a.lineKey, { de: a.de, a: a.a }])),
+                    }));
+                }
+
+                ajustes.forEach(({ lineKey, titulo, de, a }) => {
+                    toast(`${titulo}: solo quedan ${a} ${a === 1 ? 'unidad' : 'unidades'}. Bajamos tu cantidad de ${de} a ${a}.`, {
+                        id: `stock-${lineKey}`,
+                        icon: '⚠️',
+                    });
+                });
+                agotados.forEach(({ lineKey, titulo }) => {
+                    toast.error(`${titulo} se agotó. Sacalo del carrito para poder continuar.`, { id: `stock-${lineKey}` });
+                });
+            } catch {
+                // Sin red: se sigue con la última foto conocida.
+            } finally {
+                revisionEnCurso.current = null;
+            }
+        })();
+
+        return revisionEnCurso.current;
+    }, []);
 
     /**
      * Aplica el resultado de revalidarLinea: quita la variante y/o los add-ons que
@@ -592,7 +751,7 @@ export function CartProvider({ children }) {
                     // resolverPrecio igual funciona porque el combo viene "duck-typed" como
                     // un producto (escalas_precio: [], oferta_vigente con la misma forma).
                     const precioInfo = resolverPrecio(item.combo, item.cantidad);
-                    const stockDisponible = stockDisponibleCombo(item.combo, seleccionPorItem(item.selecciones));
+                    const stockDisponible = topeDeLinea(item, stockServidor);
                     return {
                         ...item,
                         precioInfo,
@@ -600,23 +759,26 @@ export function CartProvider({ children }) {
                         subtotalItem: redondear2(precioInfo.precioFinalConOpciones * item.cantidad),
                         stockDisponible,
                         sinStock: stockDisponible === 0,
+                        avisoStock: avisosStock[item.lineKey] ?? null,
                     };
                 }
 
                 const addonIds = item.addons.map((a) => a.addon_id);
                 const cantidadParaEscala = cantidadPorProducto[item.producto_id] ?? item.cantidad;
                 const precioInfo = resolverPrecio(item.producto, item.cantidad, item.varianteId, addonIds, cantidadParaEscala);
-                const stockDisponible = cantidadMaxima(item.producto, item.varianteId);
+                const stockDisponible = topeDeLinea(item, stockServidor);
                 return {
                     ...item,
                     precioInfo,
                     precioUnitario: precioInfo.precioFinalConOpciones,
                     subtotalItem: redondear2(precioInfo.precioFinalConOpciones * item.cantidad),
+                    escalonSiguiente: escalonSiguiente(item, cantidadParaEscala, precioInfo.precioFinalConOpciones),
                     stockDisponible,
                     sinStock: stockDisponible === 0,
+                    avisoStock: avisosStock[item.lineKey] ?? null,
                 };
             }),
-        [items, cantidadPorProducto]
+        [items, cantidadPorProducto, stockServidor, avisosStock]
     );
 
     const cartCount = items.reduce((acc, item) => acc + item.cantidad, 0);
@@ -625,8 +787,9 @@ export function CartProvider({ children }) {
     // valor con descuento, y BarraEnvioGratis/envioGratisAlcanzado en Carrito.jsx,
     // que deben seguir leyendo `subtotal` (Fase 3 del plan de códigos de descuento).
     const subtotal = itemsConPrecio.reduce((acc, item) => acc + item.subtotalItem, 0);
-    // Última foto de stock conocida para cada item (ver snapshotProducto): si algún item
-    // quedó en 0, no tiene sentido dejar avanzar al checkout con ese carrito tal cual.
+    // Última foto de stock conocida para cada item (lo que informó el servidor en revisarStock o, si no, el
+    // snapshot — ver snapshotProducto): si algún item quedó en 0, no tiene sentido dejar avanzar al checkout
+    // con ese carrito tal cual.
     const hayItemsSinStock = itemsConPrecio.some((item) => item.sinStock);
     // Envío gratis del combo: solo si el carrito es únicamente combos con envío gratis (ver lib/envioGratis).
     const envioGratisPorCombo = calcularEnvioGratisPorCombo(itemsConPrecio);
@@ -727,56 +890,6 @@ export function CartProvider({ children }) {
     // a checkout — `subtotal` sigue siendo la base del envío gratis, nunca este valor.
     const totalConDescuento = redondear2(subtotal - montoDescuento);
 
-    // --- Forma de pago sugerida ---
-    // Elegida en ShowProduct (paso 2 del simulador de un producto puntual) pero
-    // vive a nivel de todo el pedido, no de una línea del carrito: se persiste
-    // aparte (STORAGE_KEY_FORMA_PAGO) para que Carrito y Checkout la lean y el
-    // cliente la pueda cambiar/quitar después sin tocar las líneas de productos.
-    // Gana la última elección — seleccionar un plan desde cualquier producto
-    // reemplaza el que hubiera quedado guardado de una visita a otro producto.
-    const [formaPagoSeleccionada, setFormaPagoState] = useState(loadFormaPagoFromStorage);
-
-    useEffect(() => {
-        try {
-            if (formaPagoSeleccionada) {
-                localStorage.setItem(STORAGE_KEY_FORMA_PAGO, JSON.stringify(formaPagoSeleccionada));
-            } else {
-                localStorage.removeItem(STORAGE_KEY_FORMA_PAGO);
-            }
-        } catch {}
-    }, [formaPagoSeleccionada]);
-
-    const setFormaPago = useCallback((plan) => {
-        setFormaPagoState(plan ? snapshotPlanPago(plan) : null);
-    }, []);
-
-    // Recargo de la forma de pago sugerida sobre el total que el cliente realmente
-    // va a pagar (`totalConDescuento`, ya con el código de descuento aplicado si
-    // corresponde) — no sobre el subtotal bruto, para no cobrar recargo de tarjeta
-    // sobre un monto que el descuento ya bajó. Se recalcula en cada render en vez
-    // de guardarse fijo, igual que itemsConPrecio, para no arrastrar un monto viejo
-    // si cambia el carrito o el descuento. calcularRecargoPago espera
-    // `cuotas`/`recargo_porcentaje` (mismo shape que manda el backend); el
-    // snapshot guarda `recargoPorcentaje` en camelCase, así que se traduce acá en
-    // vez de duplicar ese shape en el storage.
-    const recargoFormaPago = useMemo(
-        () =>
-            formaPagoSeleccionada
-                ? calcularRecargoPago(totalConDescuento, {
-                      cuotas: formaPagoSeleccionada.cuotas,
-                      recargo_porcentaje: formaPagoSeleccionada.recargoPorcentaje,
-                  })
-                : null,
-        [formaPagoSeleccionada, totalConDescuento]
-    );
-
-    // Única fuente de verdad para "cuánto paga el cliente en definitiva": con
-    // efectivo/transferencia es totalConDescuento tal cual (nada cambia respecto
-    // a hoy), con un plan de tarjeta seleccionado ya incluye su recargo. Carrito,
-    // Checkout y el mensaje de WhatsApp arman su desglose final a partir de este
-    // mismo valor, para no recalcularlo cada uno por su lado.
-    const totalFinal = recargoFormaPago ? recargoFormaPago.total_con_recargo : totalConDescuento;
-
     return (
         <CartContext.Provider
             value={{
@@ -795,6 +908,7 @@ export function CartProvider({ children }) {
                 cartCount,
                 subtotal,
                 hayItemsSinStock,
+                revisarStock,
                 codigoAplicado,
                 descuentoInfo,
                 validandoCodigo,
@@ -802,10 +916,6 @@ export function CartProvider({ children }) {
                 totalConDescuento,
                 aplicarCodigoDescuento,
                 quitarCodigoDescuento,
-                formaPagoSeleccionada,
-                setFormaPago,
-                recargoFormaPago,
-                totalFinal,
             }}
         >
             {children}

@@ -274,7 +274,7 @@ export default function OutstandingProducts({ productos = [] }) {
             <div
                 aria-live="polite"
                 aria-atomic="true"
-                className={`fixed bottom-24 left-1/2 z-[100] flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full bg-[#1c1b1b] px-5 py-3 text-xs font-semibold text-white shadow-2xl transition-all duration-200 md:bottom-8 md:text-sm ${
+                className={`fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] left-1/2 z-[100] flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full bg-[#1c1b1b] px-5 py-3 text-xs font-semibold text-white shadow-2xl transition-all duration-200 md:bottom-8 md:text-sm ${
                     feedbackMessage
                         ? 'translate-y-0 opacity-100'
                         : 'pointer-events-none translate-y-3 opacity-0'

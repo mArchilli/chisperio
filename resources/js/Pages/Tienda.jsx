@@ -309,7 +309,7 @@ function EmptyState({ onReset }) {
 
 function CartToast({ message }) {
     return (
-        <div className="pointer-events-none fixed bottom-24 left-1/2 z-[100] flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full bg-[#1c1b1b] px-5 py-3 text-xs font-semibold text-white shadow-2xl md:bottom-8 md:text-sm">
+        <div className="pointer-events-none fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] left-1/2 z-[100] flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full bg-[#1c1b1b] px-5 py-3 text-xs font-semibold text-white shadow-2xl md:bottom-8 md:text-sm">
             <svg className="h-4 w-4 flex-shrink-0 text-[#FF00D4]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>
@@ -402,7 +402,7 @@ function FiltersSheet({ open, onClose, categorias, tipos, initial, onApply }) {
                 onClick={onClose}
                 aria-label="Cerrar filtros"
             />
-            <div className="absolute inset-x-0 bottom-0 flex max-h-[85vh] flex-col rounded-t-[1.75rem] bg-white shadow-2xl">
+            <div className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-[1.75rem] bg-white shadow-2xl">
                 <div className="flex items-center justify-between px-5 pb-3 pt-5">
                     <h2 className="text-sm font-black uppercase tracking-[0.1em] text-[#1c1b1b]">Filtros</h2>
                     <button

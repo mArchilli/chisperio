@@ -86,8 +86,8 @@ export function ProductPaymentOptions({ planes, planSeleccionado, recargoInfo, t
                         </p>
                     )}
                     <p className="mt-3 text-xs leading-relaxed text-[#737373]">
-                        También podés pagar en efectivo o por transferencia. El plan elegido se aplica al total de tu
-                        pedido al finalizar la compra.
+                        También podés pagar en efectivo o por transferencia. Es solo una simulación: la forma de pago se
+                        coordina por WhatsApp al finalizar tu pedido.
                     </p>
                 </div>
             </details>

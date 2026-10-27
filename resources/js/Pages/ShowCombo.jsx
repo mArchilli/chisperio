@@ -54,7 +54,7 @@ function itemsConSeleccionRequerida(combo) {
 }
 
 export default function ShowCombo({ combo, resenas = [], canLogin }) {
-    const { addComboToCart, setFormaPago } = useCart();
+    const { addComboToCart } = useCart();
     const { planesPagoTarjeta, configuracionEnvio } = usePage().props;
     const montoMinimoEnvio = configuracionEnvio?.montoMinimo ?? 0;
     const itemsRequeridos = useMemo(() => itemsConSeleccionRequerida(combo), [combo]);
@@ -99,19 +99,15 @@ export default function ShowCombo({ combo, resenas = [], canLogin }) {
     const ahorroPorcentaje = Math.round(precioInfo.ahorroTotalPorcentaje);
     const totalCombo = redondear2(precioInfo.precioFinalConOpciones * qty);
 
-    // Simulador de recargo por tarjeta, igual que en la ficha de producto: corre sobre el
-    // total de ESTE combo y deja la forma de pago sugerida para todo el pedido (CartContext).
+    // Simulador de cuotas con tarjeta, igual que en la ficha de producto: informativo, corre sobre el total
+    // de ESTE combo y no escribe nada en el carrito.
     const planesPagoActivos = planesPagoTarjeta ?? [];
     const planPagoSeleccionado = planesPagoActivos.find((p) => p.id === planPagoId) ?? null;
     const recargoInfo = useMemo(
         () => (planPagoSeleccionado ? calcularRecargoPago(totalCombo, planPagoSeleccionado) : null),
         [planPagoSeleccionado, totalCombo],
     );
-    const togglePlanPago = (id) => {
-        const siguienteId = planPagoId === id ? null : id;
-        setPlanPagoId(siguienteId);
-        setFormaPago(planesPagoActivos.find((plan) => plan.id === siguienteId) ?? null);
-    };
+    const togglePlanPago = (id) => setPlanPagoId(planPagoId === id ? null : id);
 
     const faltaElegirAlgunaVariante = itemsRequeridos.some((item) => !selecciones[item.id]);
     const puedeAgregar = !agotado && !faltaElegirAlgunaVariante;
@@ -430,7 +426,7 @@ export default function ShowCombo({ combo, resenas = [], canLogin }) {
                 <div
                     role="status"
                     aria-live="polite"
-                    className="fixed bottom-24 left-1/2 z-[100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg bg-[#1c1b1b] px-4 py-3 text-xs text-white shadow-xl md:bottom-8"
+                    className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] left-1/2 z-[100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg bg-[#1c1b1b] px-4 py-3 text-xs text-white shadow-xl md:bottom-8"
                 >
                     <span className="min-w-0">{toast}</span>
                     <Link

@@ -70,7 +70,7 @@ export default function CodigoDescuentoBlock({
                     value={inputValue}
                     onChange={(e) => setInputValue(e.target.value.toUpperCase())}
                     placeholder="Ej: VERANO10"
-                    className={`min-w-0 flex-1 rounded-full border border-black/[0.08] bg-[#f7f6f9] px-4 text-sm font-semibold text-[#1c1b1b] focus:border-[#6000ca] focus:outline-none focus:ring-2 focus:ring-[#6000ca]/20 ${compacto ? 'py-2' : 'py-2.5'}`}
+                    className={`min-w-0 flex-1 rounded-full border border-black/[0.08] bg-[#f7f6f9] px-4 text-base font-semibold text-[#1c1b1b] focus:border-[#6000ca] focus:outline-none focus:ring-2 focus:ring-[#6000ca]/20 ${compacto ? 'py-2' : 'py-2.5'}`}
                 />
                 <button
                     type="submit"

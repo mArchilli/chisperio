@@ -1,10 +1,12 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { useEffect } from 'react';
+import { Head, Link } from '@inertiajs/react';
 import { useCart } from '@/Context/CartContext';
 import LandingHeader from '@/Components/Landing/LandingHeader';
 import LandingFooter from '@/Components/Landing/LandingFooter';
 import BarraEnvioGratis from '@/Components/BarraEnvioGratis';
 import CodigoDescuentoBlock from '@/Components/CodigoDescuentoBlock';
-import FormaPagoBlock from '@/Components/FormaPagoBlock';
+import InfoCuotas from '@/Components/InfoCuotas';
+import BarraCtaMovil, { ESPACIO_BARRA_CTA_MOVIL } from '@/Components/BarraCtaMovil';
 import { GRADIENTE_PERSONALIZADO } from '@/Components/VarianteColorSwatches';
 import ComboLineaDetalle from '@/Components/ComboLineaDetalle';
 import SugerenciasCarrito from '@/Components/SugerenciasCarrito';
@@ -133,6 +135,18 @@ function CartItem({ item, onUpdateQty, onRemove, envioGratisPorCombo }) {
                                             · Quedan {item.stockDisponible}
                                         </span>
                                     )}
+                                </p>
+                            )}
+
+                            {!item.sinStock && item.escalonSiguiente && (
+                                <p className="mt-2 inline-flex rounded-full bg-[#1c8a4c]/10 px-2.5 py-1 text-[11px] font-bold leading-snug text-[#17703d]">
+                                    Sumá {item.escalonSiguiente.faltan} más y pagás {formatPrice(item.escalonSiguiente.precioUnitario)} c/u
+                                </p>
+                            )}
+
+                            {item.avisoStock && !item.sinStock && (
+                                <p role="status" className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold leading-snug text-amber-900">
+                                    Bajamos la cantidad de {item.avisoStock.de} a {item.avisoStock.a}: es lo que queda disponible.
                                 </p>
                             )}
                         </div>
@@ -278,11 +292,6 @@ function OrderSummary({
     validandoCodigo,
     onAplicarCodigo,
     onQuitarCodigo,
-    planesPagoTarjeta,
-    formaPagoSeleccionada,
-    onSeleccionarFormaPago,
-    recargoFormaPago,
-    totalFinal,
 }) {
     return (
         <aside
@@ -316,17 +325,9 @@ function OrderSummary({
                     />
                 </div>
 
-                <FormaPagoBlock
-                    planes={planesPagoTarjeta}
-                    seleccionado={formaPagoSeleccionada}
-                    onSeleccionar={onSeleccionarFormaPago}
-                />
-
-                <div className="mt-2 space-y-4 text-sm">
+                <div className="mt-5 space-y-4 text-sm">
                     <div className="flex items-center justify-between gap-4">
-                        <span className="font-medium text-[#81788a]">
-                            Productos <span className="text-[#4b4356]">({cartCount})</span>
-                        </span>
+                        <span className="font-medium text-[#81788a]">{cartCount} {cartCount === 1 ? 'unidad' : 'unidades'}</span>
                         <span className="font-extrabold text-[#1c1b1b]">{formatPrice(subtotal)}</span>
                     </div>
                     {codigoAplicado && (
@@ -335,14 +336,6 @@ function OrderSummary({
                                 Descuento <span className="text-[#4b4356]">({codigoAplicado})</span>
                             </span>
                             <span className="font-extrabold text-[#1c8a4c]">-{formatPrice(montoDescuento)}</span>
-                        </div>
-                    )}
-                    {formaPagoSeleccionada && recargoFormaPago && (
-                        <div className="flex items-center justify-between gap-4">
-                            <span className="font-medium text-[#81788a]">
-                                Recargo <span className="text-[#4b4356]">({formaPagoSeleccionada.nombre})</span>
-                            </span>
-                            <span className="font-extrabold text-[#1c1b1b]">+{formatPrice(recargoFormaPago.recargo_monto)}</span>
                         </div>
                     )}
                     <div className="flex items-start justify-between gap-4">
@@ -357,30 +350,20 @@ function OrderSummary({
                             </span>
                         )}
                     </div>
-                    <div className="hidden items-center justify-between gap-4 md:flex">
-                        <span className="font-medium text-[#81788a]">Impuestos</span>
-                        <span className="font-extrabold text-[#1c1b1b]">{formatPrice(0)}</span>
-                    </div>
                 </div>
 
                 <div className="mt-6 rounded-[1.5rem] border border-[#6000ca]/10 bg-[#f7f4fa] p-5">
                     <div className="flex items-end justify-between gap-4">
                         <div>
                             <p className="mb-1 text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#4b4356]">
-                                Total estimado
+                                Total
                             </p>
                         </div>
                         <p className="text-[clamp(1.8rem,7vw,2.4rem)] font-black leading-none tracking-[-0.04em] text-[#6000ca]">
-                            {formatPrice(totalFinal)}
+                            {formatPrice(totalConDescuento)}
                         </p>
                     </div>
-                    {formaPagoSeleccionada && recargoFormaPago && (
-                        <p className="mt-2 text-right text-xs font-semibold text-[#4b4356]">
-                            {formaPagoSeleccionada.cuotas === 1
-                                ? `1 cuota de ${formatPrice(recargoFormaPago.monto_por_cuota)}`
-                                : `${formaPagoSeleccionada.cuotas} cuotas de ${formatPrice(recargoFormaPago.monto_por_cuota)} c/u`}
-                        </p>
-                    )}
+                    <InfoCuotas total={totalConDescuento} className="mt-3 border-t border-[#6000ca]/10 pt-3" />
                 </div>
 
                 {hayItemsSinStock ? (
@@ -388,18 +371,18 @@ function OrderSummary({
                         <button
                             type="button"
                             disabled
-                            className="mt-5 flex h-14 w-full cursor-not-allowed items-center justify-center gap-2.5 rounded-full bg-black/10 px-5 text-xs font-extrabold uppercase tracking-[0.07em] text-[#81788a]"
+                            className="mt-5 hidden h-14 w-full cursor-not-allowed items-center justify-center gap-2.5 rounded-full bg-black/10 px-5 text-xs font-extrabold uppercase tracking-[0.07em] text-[#81788a] lg:flex"
                         >
                             Pasar al checkout
                         </button>
-                        <p className="mt-2 text-center text-[11px] font-semibold text-[#ba1a1a]">
+                        <p className="mt-2 hidden text-center text-[11px] font-semibold text-[#ba1a1a] lg:block">
                             Quitá los productos sin stock para poder continuar.
                         </p>
                     </>
                 ) : (
                     <Link
                         href={route('checkout.index')}
-                        className="mt-5 flex h-14 w-full items-center justify-center gap-2.5 rounded-full bg-[#6000ca] px-5 text-xs font-extrabold uppercase tracking-[0.07em] text-white shadow-[0_14px_28px_-14px_rgba(96,0,202,0.85)] transition-all hover:bg-[#4f00a8] hover:shadow-[0_18px_34px_-15px_rgba(96,0,202,0.95)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 active:scale-[0.98] motion-reduce:transform-none"
+                        className="mt-5 hidden h-14 w-full items-center justify-center gap-2.5 rounded-full bg-[#6000ca] px-5 text-xs font-extrabold uppercase tracking-[0.07em] text-white shadow-[0_14px_28px_-14px_rgba(96,0,202,0.85)] transition-all hover:bg-[#4f00a8] lg:flex hover:shadow-[0_18px_34px_-15px_rgba(96,0,202,0.95)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 active:scale-[0.98] motion-reduce:transform-none"
                     >
                         Pasar al checkout
                         <ArrowIcon />
@@ -408,40 +391,17 @@ function OrderSummary({
 
                 <Link
                     href={route('tienda.index')}
-                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border-2 border-[#6000ca] bg-white px-5 py-3 text-xs font-extrabold uppercase tracking-[0.07em] text-[#6000ca] transition-all hover:bg-[#6000ca] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 active:scale-[0.98]"
+                    className="mt-5 flex w-full items-center justify-center gap-2 rounded-full border-2 border-[#6000ca] bg-white px-5 py-3 lg:mt-3 text-xs font-extrabold uppercase tracking-[0.07em] text-[#6000ca] transition-all hover:bg-[#6000ca] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 active:scale-[0.98]"
                 >
                     Seguir comprando
                 </Link>
 
-                <div className="mt-6 border-t border-black/[0.06] pt-5">
-                    <p className="mb-3 text-center text-[9px] font-extrabold uppercase tracking-[0.12em] text-[#81788a]">
-                        Métodos de pago aceptados
-                    </p>
-                    <div className="flex justify-center gap-3 text-[#6000ca]">
-                        <span className="flex h-10 w-12 items-center justify-center rounded-xl border border-[#6000ca]/10 bg-[#6000ca]/[0.05]">
-                            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7} aria-hidden="true">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
-                            </svg>
-                        </span>
-                        <span className="flex h-10 w-12 items-center justify-center rounded-xl border border-[#6000ca]/10 bg-[#6000ca]/[0.05]">
-                            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7} aria-hidden="true">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
-                            </svg>
-                        </span>
-                        <span className="flex h-10 w-12 items-center justify-center rounded-xl border border-[#6000ca]/10 bg-[#6000ca]/[0.05]">
-                            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7} aria-hidden="true">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                            </svg>
-                        </span>
-                    </div>
-                </div>
             </div>
         </aside>
     );
 }
 
 export default function Carrito({ canLogin, configuracionEnvio }) {
-    const { planesPagoTarjeta } = usePage().props;
     const {
         items,
         removeFromCart,
@@ -458,11 +418,13 @@ export default function Carrito({ canLogin, configuracionEnvio }) {
         validandoCodigo,
         aplicarCodigoDescuento,
         quitarCodigoDescuento,
-        formaPagoSeleccionada,
-        setFormaPago,
-        recargoFormaPago,
-        totalFinal,
+        revisarStock,
     } = useCart();
+
+    // Al abrir el carrito se pide el stock actual de cada línea: ajusta cantidades y marca lo agotado antes de pasar al checkout.
+    useEffect(() => {
+        revisarStock();
+    }, []);
     const montoMinimoEnvio = configuracionEnvio?.montoMinimo ?? 0;
     // OJO: el envío gratis se evalúa sobre el subtotal bruto, nunca sobre el total
     // con descuento — ver Fase 3 del plan de códigos de descuento.
@@ -474,7 +436,7 @@ export default function Carrito({ canLogin, configuracionEnvio }) {
             <Head title="Tu carrito" />
             <LandingHeader canLogin={canLogin} />
 
-            <main className="relative pb-28 md:pb-24">
+            <main className="relative pb-10 md:pb-24">
                 <div className="pointer-events-none absolute -left-52 top-16 h-[30rem] w-[30rem] rounded-full bg-[#6000ca]/[0.035] blur-3xl" />
                 <div className="pointer-events-none absolute -right-40 top-[34rem] h-[26rem] w-[26rem] rounded-full bg-[#FF00D4]/[0.025] blur-3xl" />
 
@@ -493,7 +455,7 @@ export default function Carrito({ canLogin, configuracionEnvio }) {
                             <div className="flex flex-wrap items-center gap-3 lg:justify-end">
                                 <span className="inline-flex h-11 items-center gap-2 rounded-full border border-[#6000ca]/10 bg-white px-4 text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#6000ca] shadow-sm">
                                     <BagIcon className="h-4 w-4" />
-                                    {cartCount} {cartCount === 1 ? 'producto' : 'productos'}
+                                    {cartCount} {cartCount === 1 ? 'unidad' : 'unidades'}
                                 </span>
 
                                 <nav aria-label="Progreso de compra" className="hidden items-center rounded-full border border-black/[0.06] bg-white p-1.5 shadow-sm sm:flex">
@@ -544,11 +506,6 @@ export default function Carrito({ canLogin, configuracionEnvio }) {
                                         validandoCodigo={validandoCodigo}
                                         onAplicarCodigo={aplicarCodigoDescuento}
                                         onQuitarCodigo={quitarCodigoDescuento}
-                                        planesPagoTarjeta={planesPagoTarjeta}
-                                        formaPagoSeleccionada={formaPagoSeleccionada}
-                                        onSeleccionarFormaPago={setFormaPago}
-                                        recargoFormaPago={recargoFormaPago}
-                                        totalFinal={totalFinal}
                                     />
                                 </div>
                             </div>
@@ -558,6 +515,34 @@ export default function Carrito({ canLogin, configuracionEnvio }) {
             </main>
 
             <LandingFooter />
+
+            {items.length > 0 && (
+                <>
+                    {ESPACIO_BARRA_CTA_MOVIL}
+                    <BarraCtaMovil
+                        total={totalConDescuento}
+                        nota={hayItemsSinStock ? 'Quitá los productos sin stock para poder continuar.' : null}
+                    >
+                        {hayItemsSinStock ? (
+                            <button
+                                type="button"
+                                disabled
+                                className="flex h-12 w-full cursor-not-allowed items-center justify-center rounded-full bg-black/10 px-4 text-xs font-extrabold uppercase tracking-[0.07em] text-[#81788a]"
+                            >
+                                Pasar al checkout
+                            </button>
+                        ) : (
+                            <Link
+                                href={route('checkout.index')}
+                                className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#6000ca] px-4 text-xs font-extrabold uppercase tracking-[0.07em] text-white shadow-[0_14px_28px_-14px_rgba(96,0,202,0.85)] transition-all hover:bg-[#4f00a8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 active:scale-[0.98]"
+                            >
+                                Pasar al checkout
+                                <ArrowIcon />
+                            </Link>
+                        )}
+                    </BarraCtaMovil>
+                </>
+            )}
         </div>
     );
 }

@@ -10,6 +10,7 @@ import { GRADIENTE_PERSONALIZADO } from '@/Components/VarianteColorSwatches';
 import ComboLineaDetalle from '@/Components/ComboLineaDetalle';
 import SugerenciasCarrito from '@/Components/SugerenciasCarrito';
 import CodigoDescuentoBlock from '@/Components/CodigoDescuentoBlock';
+import InfoCuotas from '@/Components/InfoCuotas';
 
 const EXCLUDED_PREFIXES = [
     '/carrito', '/checkout', '/login',
@@ -87,7 +88,25 @@ function MiniCartItem({ item, onUpdateQty, onRemove, envioGratisPorCombo }) {
                     </ul>
                 )}
 
-                <p className="text-xs text-[#7c7388] mt-0.5">{formatPrice(item.precioUnitario)} c/u</p>
+                {item.sinStock ? (
+                    <p className="mt-1 inline-flex rounded-full bg-[#ba1a1a] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
+                        Sin stock — sacalo para continuar
+                    </p>
+                ) : (
+                    <p className="text-xs text-[#7c7388] mt-0.5">{formatPrice(item.precioUnitario)} c/u</p>
+                )}
+
+                {!item.sinStock && item.escalonSiguiente && (
+                    <p className="mt-1 inline-flex rounded-full bg-[#1c8a4c]/10 px-2 py-0.5 text-[10px] font-bold leading-snug text-[#17703d]">
+                        Sumá {item.escalonSiguiente.faltan} más y pagás {formatPrice(item.escalonSiguiente.precioUnitario)} c/u
+                    </p>
+                )}
+
+                {item.avisoStock && !item.sinStock && (
+                    <p role="status" className="mt-1 text-[10px] font-semibold leading-snug text-amber-700">
+                        Bajamos la cantidad de {item.avisoStock.de} a {item.avisoStock.a}: es lo que queda disponible.
+                    </p>
+                )}
 
                 <div className="flex items-center justify-between mt-2">
                     <div className="flex items-center bg-gray-100 rounded-full border border-gray-200 p-0.5">
@@ -103,7 +122,8 @@ function MiniCartItem({ item, onUpdateQty, onRemove, envioGratisPorCombo }) {
                         </span>
                         <button
                             onClick={() => onUpdateQty(item.lineKey, item.cantidad + 1)}
-                            className="w-6 h-6 flex items-center justify-center rounded-full text-[#6000ca] hover:bg-white transition-colors font-bold text-base leading-none active:scale-90"
+                            disabled={item.sinStock || (item.stockDisponible !== null && item.cantidad >= item.stockDisponible)}
+                            className="w-6 h-6 flex items-center justify-center rounded-full text-[#6000ca] hover:bg-white transition-colors font-bold text-base leading-none active:scale-90 disabled:cursor-not-allowed disabled:opacity-30"
                             aria-label="Aumentar cantidad"
                         >
                             +
@@ -138,6 +158,8 @@ export default function CartButton() {
         updateQty,
         cartCount,
         subtotal,
+        hayItemsSinStock,
+        revisarStock,
         envioGratisPorCombo,
         hayComboConEnvioGratis,
         cartDrawerOpen,
@@ -164,6 +186,11 @@ export default function CartButton() {
         subtotal,
         montoMinimo: configuracionEnvio?.montoMinimo ?? 0,
     });
+
+    // Al abrir el drawer se pide el stock actual de cada línea: ajusta cantidades y marca lo agotado antes de ir al checkout.
+    useEffect(() => {
+        if (cartDrawerOpen) revisarStock();
+    }, [cartDrawerOpen]);
 
     useEffect(() => {
         return router.on('navigate', (event) => {
@@ -217,7 +244,7 @@ export default function CartButton() {
                 }`}
             >
                 {/* Header */}
-                <div className="flex items-center justify-between px-4 py-4 border-b border-gray-100 flex-shrink-0">
+                <div className="flex items-center justify-between px-4 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] border-b border-gray-100 flex-shrink-0">
                     <div className="flex items-center gap-2">
                         <svg className="w-5 h-5 text-[#6000ca]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
@@ -225,7 +252,7 @@ export default function CartButton() {
                         <span className="font-bold text-[#1c1b1b]">Tu Carrito</span>
                         {cartCount > 0 && (
                             <span className="bg-purple-100 text-[#6000ca] text-xs font-bold px-2 py-0.5 rounded-full">
-                                {cartCount} {cartCount === 1 ? 'item' : 'items'}
+                                {cartCount} {cartCount === 1 ? 'unidad' : 'unidades'}
                             </span>
                         )}
                     </div>
@@ -270,7 +297,7 @@ export default function CartButton() {
 
                 {/* Footer */}
                 {items.length > 0 && (
-                    <div className="border-t border-gray-100 px-4 py-4 bg-gray-50/80 flex-shrink-0">
+                    <div className="border-t border-gray-100 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-gray-50/80 flex-shrink-0">
                         <div className="mb-3">
                             <BarraEnvioGratis subtotal={subtotal} porCombo={envioGratisPorCombo} avisoCombo={hayComboConEnvioGratis} />
                         </div>
@@ -292,19 +319,33 @@ export default function CartButton() {
                                 <span className="text-sm font-semibold text-[#1c1b1b]">{formatPrice(subtotal)}</span>
                             </div>
                         )}
-                        <div className="flex justify-between items-center mb-3">
+                        <div className="flex justify-between items-center mb-2">
                             <span className="text-sm text-[#7c7388]">Total</span>
-                            <span className="font-black text-base text-[#6000ca]">
-                                {formatPrice(codigoAplicado ? totalConDescuento : subtotal)}
-                            </span>
+                            <span className="font-black text-base text-[#6000ca]">{formatPrice(totalConDescuento)}</span>
                         </div>
-                        <Link
-                            href={route('checkout.index')}
-                            className="block w-full bg-[#6000ca] text-white text-sm font-bold py-3 rounded-xl text-center hover:bg-[#4f00a8] active:scale-95 transition-all shadow-sm shadow-[#6000ca]/20"
-                            onClick={closeCartDrawer}
-                        >
-                            Finalizar Compra
-                        </Link>
+                        <InfoCuotas compacto total={totalConDescuento} className="mb-3" />
+                        {hayItemsSinStock ? (
+                            <>
+                                <button
+                                    type="button"
+                                    disabled
+                                    className="block w-full cursor-not-allowed rounded-xl bg-black/10 py-3 text-center text-sm font-bold text-[#81788a]"
+                                >
+                                    Finalizar Compra
+                                </button>
+                                <p className="mt-1.5 text-center text-[11px] font-semibold text-[#ba1a1a]">
+                                    Quitá los productos sin stock para poder continuar.
+                                </p>
+                            </>
+                        ) : (
+                            <Link
+                                href={route('checkout.index')}
+                                className="block w-full bg-[#6000ca] text-white text-sm font-bold py-3 rounded-xl text-center hover:bg-[#4f00a8] active:scale-95 transition-all shadow-sm shadow-[#6000ca]/20"
+                                onClick={closeCartDrawer}
+                            >
+                                Finalizar Compra
+                            </Link>
+                        )}
                         <Link
                             href={route('carrito.index')}
                             className="block w-full mt-2 border border-[#6000ca]/30 text-[#6000ca] text-sm font-semibold py-2.5 rounded-xl text-center hover:bg-purple-50 active:scale-95 transition-all"
@@ -321,7 +362,7 @@ export default function CartButton() {
                 type="button"
                 onClick={toggleCartDrawer}
                 aria-label={cartDrawerOpen ? 'Cerrar carrito' : 'Abrir carrito'}
-                className="fixed bottom-24 right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#6000ca] shadow-[0_4px_24px_rgba(96,0,202,0.4)] transition-all duration-200 hover:scale-110 hover:bg-[#5000aa] active:scale-95 md:bottom-8 md:right-[6.5rem]"
+                className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#6000ca] shadow-[0_4px_24px_rgba(96,0,202,0.4)] transition-all duration-200 hover:scale-110 hover:bg-[#5000aa] active:scale-95 md:bottom-8 md:right-[6.5rem]"
             >
                 <ShoppingCart className="h-7 w-7 text-white" strokeWidth={2.25} aria-hidden="true" />
 
