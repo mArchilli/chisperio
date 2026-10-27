@@ -21,8 +21,8 @@ class TiendaStockCeroTest extends TestCase
     private function payload(array $extra): array
     {
         return $extra + [
-            'cliente_nombre' => 'Cliente de prueba', 'cliente_dni' => null, 'cliente_telefono' => null, 'cliente_email' => null,
-            'cliente_provincia' => null, 'cliente_ciudad' => null, 'cliente_codigo_postal' => null, 'observaciones' => null,
+            'cliente_nombre' => 'Cliente de prueba', 'cliente_dni' => null, 'cliente_telefono' => '1155550000', 'cliente_email' => null,
+            'cliente_provincia' => 'Buenos Aires', 'cliente_ciudad' => null, 'cliente_codigo_postal' => null, 'observaciones' => null,
             'items' => [],
         ];
     }

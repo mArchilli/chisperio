@@ -48,7 +48,7 @@ class CancelarReservasViejasTest extends TestCase
     {
         $producto = Producto::factory()->create(['precio' => 1000]);
         $respuesta = $this->postJson('/checkout', [
-            'cliente_nombre' => 'PRUEBA 11.3', 'cliente_telefono' => '1100000000',
+            'cliente_nombre' => 'PRUEBA 11.3', 'cliente_telefono' => '1100000000', 'cliente_provincia' => 'Buenos Aires',
             'items' => [['producto_id' => $producto->id, 'cantidad' => 1]], ...$extra,
         ])->assertCreated();
 
@@ -108,7 +108,7 @@ class CancelarReservasViejasTest extends TestCase
     {
         config(['integracion.checkout' => false]);
         $producto = Producto::factory()->create(['precio' => 1000, 'stock' => 10]);
-        $id = $this->postJson('/checkout', ['cliente_nombre' => 'Viejo', 'items' => [['producto_id' => $producto->id, 'cantidad' => 1]]])->assertCreated()->json('id');
+        $id = $this->postJson('/checkout', ['cliente_nombre' => 'Viejo', 'cliente_telefono' => '1155550000', 'cliente_dni' => '30111222', 'cliente_ciudad' => 'Rosario', 'cliente_codigo_postal' => '2000', 'cliente_provincia' => 'Buenos Aires', 'items' => [['producto_id' => $producto->id, 'cantidad' => 1]]])->assertCreated()->json('id');
         DB::table('pedidos')->where('id', $id)->update(['created_at' => now()->subDays(30)]);
         config(['integracion.checkout' => true]);
 

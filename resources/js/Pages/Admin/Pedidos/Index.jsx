@@ -2,7 +2,7 @@ import { Truck } from 'lucide-react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
-import { WHATSAPP_SUCURSALES, SUCURSAL_LABELS } from '@/lib/whatsapp';
+import { getSucursales, sucursalLabel } from '@/lib/whatsapp';
 import { formatearFechaCorta } from '@/lib/fecha';
 
 const ESTADOS = {
@@ -35,7 +35,7 @@ export default function Index({ pedidos, filtroEstado, filtroSucursal, puedeFilt
 
     const sucursalTabs = [
         { value: 'todas', label: 'Todas' },
-        ...WHATSAPP_SUCURSALES.map((s) => ({ value: s.id, label: s.nombre })),
+        ...getSucursales().map((s) => ({ value: s.id, label: s.nombre })),
     ];
 
     const totalPedidos = stats.pendientes_count + stats.confirmados_count + stats.despachados_count + stats.entregados_count + stats.cancelados_count + stats.anulados_count;
@@ -149,13 +149,13 @@ export default function Index({ pedidos, filtroEstado, filtroSucursal, puedeFilt
                         </h2>
                         <p className="mt-1 text-sm text-gray-500">Gestiona los pedidos realizados por los clientes</p>
                     </div>
-                    {!puedeFiltrarSucursal && SUCURSAL_LABELS[filtroSucursal] && (
+                    {!puedeFiltrarSucursal && sucursalLabel(filtroSucursal) && (
                         <span className={`inline-flex w-fit items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${SUCURSAL_BADGE[filtroSucursal] ?? 'bg-gray-100 text-gray-700 border border-gray-300'}`}>
                             <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                             </svg>
-                            Sucursal {SUCURSAL_LABELS[filtroSucursal]}
+                            Sucursal {sucursalLabel(filtroSucursal)}
                         </span>
                     )}
                 </div>
@@ -306,14 +306,14 @@ export default function Index({ pedidos, filtroEstado, filtroSucursal, puedeFilt
                                                     </p>
                                                 )}
 
-                                                {puedeFiltrarSucursal && SUCURSAL_LABELS[pedido.sucursal] && (
+                                                {puedeFiltrarSucursal && sucursalLabel(pedido.sucursal) && (
                                                     <div className="mb-4">
                                                         <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${SUCURSAL_BADGE[pedido.sucursal] ?? 'bg-gray-100 text-gray-700 border border-gray-300'}`}>
                                                             <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                                                 <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                                                                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                                                             </svg>
-                                                            {SUCURSAL_LABELS[pedido.sucursal]}
+                                                            {sucursalLabel(pedido.sucursal)}
                                                         </span>
                                                     </div>
                                                 )}

@@ -32,6 +32,8 @@ class MetricasTest extends TestCase
     {
         $pedido = Pedido::create([
             'cliente_nombre' => 'Cliente',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => $total,
             'total' => $total,
             'estado' => $estado,

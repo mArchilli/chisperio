@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\EstadoPedido;
 use App\Enums\Sucursal;
 use App\Enums\TipoDescuento;
+use App\Enums\TipoEntrega;
 use App\Rukoz\ConfirmacionDeVenta;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -26,6 +27,7 @@ class Pedido extends Model
         'total',
         'estado',
         'sucursal',
+        'tipo_entrega',
         'despachado_at',
         'codigo_descuento_id',
         'codigo_descuento_texto',
@@ -81,6 +83,7 @@ class Pedido extends Model
     protected $casts = [
         'estado' => EstadoPedido::class,
         'sucursal' => Sucursal::class,
+        'tipo_entrega' => TipoEntrega::class,
         'subtotal' => 'decimal:2',
         'total' => 'decimal:2',
         'despachado_at' => 'datetime',
@@ -200,6 +203,12 @@ class Pedido extends Model
     public function fechaDeVenta(): ?\Carbon\CarbonInterface
     {
         return $this->usaCentral() ? $this->confirmado_at : $this->created_at;
+    }
+
+    /** ¿Lo retira el cliente en la oficina? Sin tipo guardado (pedidos anteriores al checkout mínimo) es un envío. */
+    public function esRetiro(): bool
+    {
+        return $this->tipo_entrega === TipoEntrega::Retiro;
     }
 
     public function items(): HasMany

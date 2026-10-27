@@ -11,16 +11,16 @@ use App\Models\MovimientoStock;
 use App\Models\Pedido;
 use App\Models\Producto;
 use App\Models\ProductoVariante;
+use App\Rukoz\EspejoStock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
-use RuntimeException;
 use Rukoz\CoreClient\Circuito\Circuito;
-use App\Rukoz\EspejoStock;
 use Rukoz\CoreClient\Compensaciones\Compensacion;
 use Rukoz\CoreClient\Eventos\StockActualizado;
 use Rukoz\CoreClient\Stock\StockItem;
+use RuntimeException;
 use Tests\Support\CentralDePrueba;
 use Tests\TestCase;
 
@@ -56,6 +56,7 @@ class CheckoutConReservaTest extends TestCase
     {
         return $this->postJson('/checkout', array_merge([
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_provincia' => 'Buenos Aires',
             'cliente_telefono' => '1155550000',
             'items' => $items,
             'combos' => $combos,
@@ -318,7 +319,7 @@ class CheckoutConReservaTest extends TestCase
 
         $respuesta->assertStatus(422);
         $this->assertSame(
-            ["Solo quedan 2 unidades de Bengala (Roja) (pediste 4). Ajustá la cantidad."],
+            ['Solo quedan 2 unidades de Bengala (Roja) (pediste 4). Ajustá la cantidad.'],
             $respuesta->json('errors')["stock.{$producto->id}"]
         );
 

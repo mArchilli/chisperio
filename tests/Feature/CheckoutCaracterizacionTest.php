@@ -38,6 +38,8 @@ class CheckoutCaracterizacionTest extends TestCase
     {
         return $this->postJson('/checkout', array_merge([
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'items' => $items,
             'combos' => $combos,
         ], $extra));
@@ -175,7 +177,7 @@ class CheckoutCaracterizacionTest extends TestCase
         ], [], [
             'codigo_descuento' => ' fijo500 ',
             'plan_pago_tarjeta_id' => $plan->id,
-            'sucursal' => 'cordoba',
+            'cliente_provincia' => 'Córdoba',
         ]);
 
         $response->assertCreated();

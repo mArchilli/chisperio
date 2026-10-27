@@ -47,7 +47,7 @@ class PedidoConfirmadoSoloLecturaTest extends TestCase
     private function confirmado(): Pedido
     {
         $producto = Producto::factory()->create(['titulo' => 'Chispa', 'precio' => 1000, 'stock' => 50]);
-        $id = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente', 'cliente_telefono' => '1155550000', 'observaciones' => 'Nota original', 'items' => [['producto_id' => $producto->id, 'cantidad' => 2]]])->assertCreated()->json('id');
+        $id = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente', 'cliente_provincia' => 'Buenos Aires', 'cliente_telefono' => '1155550000', 'cliente_dni' => '30111222', 'cliente_ciudad' => 'Rosario', 'cliente_codigo_postal' => '2000', 'observaciones' => 'Nota original', 'items' => [['producto_id' => $producto->id, 'cantidad' => 2]]])->assertCreated()->json('id');
         $pedido = Pedido::findOrFail($id);
 
         $this->actingAs(User::factory()->create(['rukoz_vendedor_id' => '7']))
@@ -63,6 +63,7 @@ class PedidoConfirmadoSoloLecturaTest extends TestCase
 
         return [
             'cliente_nombre' => 'Otro Nombre',
+            'cliente_provincia' => 'Buenos Aires',
             'cliente_telefono' => '1100000000',
             'observaciones' => 'Nota cambiada',
             'items' => [['id' => $item->id, 'cantidad' => 9, 'precio_unitario' => 1, 'color_personalizado_texto' => 'Rojo']],
@@ -196,7 +197,7 @@ class PedidoConfirmadoSoloLecturaTest extends TestCase
     public function test_la_ficha_de_una_reserva_sin_confirmar_ofrece_confirmar_editar_y_cancelar_pero_no_despachar(): void
     {
         $producto = Producto::factory()->create(['precio' => 1000, 'stock' => 50]);
-        $id = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente', 'items' => [['producto_id' => $producto->id, 'cantidad' => 1]]])->assertCreated()->json('id');
+        $id = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente', 'cliente_telefono' => '1155550000', 'cliente_dni' => '30111222', 'cliente_ciudad' => 'Rosario', 'cliente_codigo_postal' => '2000', 'cliente_provincia' => 'Buenos Aires', 'items' => [['producto_id' => $producto->id, 'cantidad' => 1]]])->assertCreated()->json('id');
 
         $this->actingAs(User::factory()->create())
             ->get(route('pedidos.show', $id))
@@ -213,7 +214,7 @@ class PedidoConfirmadoSoloLecturaTest extends TestCase
     {
         config(['integracion.checkout' => false]);
         $producto = Producto::factory()->create(['precio' => 1000, 'stock' => 50]);
-        $id = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente', 'items' => [['producto_id' => $producto->id, 'cantidad' => 1]]])->assertCreated()->json('id');
+        $id = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente', 'cliente_telefono' => '1155550000', 'cliente_dni' => '30111222', 'cliente_ciudad' => 'Rosario', 'cliente_codigo_postal' => '2000', 'cliente_provincia' => 'Buenos Aires', 'items' => [['producto_id' => $producto->id, 'cantidad' => 1]]])->assertCreated()->json('id');
         config(['integracion.checkout' => true]);
 
         $this->actingAs(User::factory()->create())

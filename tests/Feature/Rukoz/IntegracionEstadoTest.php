@@ -74,7 +74,7 @@ class IntegracionEstadoTest extends TestCase
 
         // Una cancelación que quedó para reintentar.
         $producto = Producto::factory()->create(['precio' => 1000]);
-        $id = $this->postJson('/checkout', ['cliente_nombre' => 'X', 'items' => [['producto_id' => $producto->id, 'cantidad' => 1]]])->json('id');
+        $id = $this->postJson('/checkout', ['cliente_nombre' => 'Cliente X', 'cliente_telefono' => '1155550000', 'cliente_dni' => '30111222', 'cliente_ciudad' => 'Rosario', 'cliente_codigo_postal' => '2000', 'cliente_provincia' => 'Buenos Aires', 'items' => [['producto_id' => $producto->id, 'cantidad' => 1]]])->json('id');
         $central->caido = true;
         $this->actingAs(\App\Models\User::factory()->create())->patch(route('pedidos.cambiar-estado', $id), ['estado' => 'cancelado'])->assertSessionHasNoErrors();
         $this->assertSame(Pedido::RESERVA_CANCELACION_PENDIENTE, Pedido::findOrFail($id)->rukoz_estado);

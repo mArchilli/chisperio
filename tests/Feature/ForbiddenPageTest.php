@@ -39,6 +39,8 @@ class ForbiddenPageTest extends TestCase
 
         $pedido = \App\Models\Pedido::create([
             'cliente_nombre' => 'Cliente BsAs',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => 1000,
             'total' => 1000,
             'estado' => \App\Enums\EstadoPedido::Pendiente,

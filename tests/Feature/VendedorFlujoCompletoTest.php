@@ -64,6 +64,8 @@ class VendedorFlujoCompletoTest extends TestCase
 
         $pedido = Pedido::create([
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => 1500,
             'total' => 1500,
             'estado' => EstadoPedido::Pendiente,
@@ -93,6 +95,8 @@ class VendedorFlujoCompletoTest extends TestCase
 
         $pedido = Pedido::create([
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => 1500,
             'total' => 1500,
             'estado' => EstadoPedido::Pendiente,

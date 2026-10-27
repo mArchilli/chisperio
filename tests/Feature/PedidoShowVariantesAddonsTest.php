@@ -21,6 +21,8 @@ class PedidoShowVariantesAddonsTest extends TestCase
 
         $pedido = Pedido::create([
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => 1400,
             'total' => 1400,
             'estado' => EstadoPedido::Pendiente,
@@ -61,6 +63,8 @@ class PedidoShowVariantesAddonsTest extends TestCase
 
         $pedido = Pedido::create([
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => 1000,
             'total' => 1000,
             'estado' => EstadoPedido::Pendiente,
@@ -93,6 +97,8 @@ class PedidoShowVariantesAddonsTest extends TestCase
 
         $pedido = Pedido::create([
             'cliente_nombre' => 'Cliente de prueba',
+            'cliente_telefono' => '1155550000',
+            'cliente_provincia' => 'Buenos Aires',
             'subtotal' => 500,
             'total' => 500,
             'estado' => EstadoPedido::Pendiente,

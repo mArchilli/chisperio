@@ -3,12 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Enums\RolUsuario;
+use App\Enums\TipoEntrega;
 use App\Models\Pedido;
 use App\Models\User;
 use App\Rukoz\ConfirmacionDeVenta;
+use App\Rukoz\DatosDeEnvio;
 use App\Rukoz\PedidoParaCentral;
 use App\Rukoz\ReferenciasDelCentral;
 use App\Rukoz\VendedorParaCentral;
+use App\Services\PedidoEdicionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -52,6 +55,16 @@ class PedidoConfirmacionController extends Controller
             'vendedores' => $this->vendedoresElegibles($usuario, $referencias['origen'] === 'central' ? $referencias['vendedores'] : null),
             // 11.4b — El punto de atención con el que se confirma (el del pedido; el vendedor lo puede corregir con `referencias.puntos`).
             'punto' => ConfirmacionDeVenta::puntoDelPedido($pedido),
+            // Checkout mínimo — cómo quiere recibirlo quien compró (preselecciona la forma de envío) y los datos que el
+            // empaquetador necesita para despachar con transportista. El modal deja completar lo que falte.
+            'tipo_entrega' => ($pedido->tipo_entrega ?? TipoEntrega::Envio)->value,
+            'cliente' => [
+                'cliente_dni' => $pedido->cliente_dni,
+                'cliente_ciudad' => $pedido->cliente_ciudad,
+                'cliente_codigo_postal' => $pedido->cliente_codigo_postal,
+                'cliente_telefono' => $pedido->cliente_telefono,
+            ],
+            'datos_requeridos' => DatosDeEnvio::REQUERIDOS,
             'vendedor_por_defecto' => $usuario->id,
             'puede_elegir_vendedor' => $usuario->esAdmin(),
             'preseleccion' => [
@@ -61,7 +74,7 @@ class PedidoConfirmacionController extends Controller
         ]);
     }
 
-    public function confirmar(Request $request, Pedido $pedido, ConfirmacionDeVenta $confirmacion): RedirectResponse
+    public function confirmar(Request $request, Pedido $pedido, ConfirmacionDeVenta $confirmacion, PedidoEdicionService $edicion): RedirectResponse
     {
         $this->autorizar($request, $pedido);
 
@@ -76,8 +89,13 @@ class PedidoConfirmacionController extends Controller
             'envio.costo_cobrado' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'envio.es_gratis' => ['nullable', 'boolean'],
             'envio.transportista_id' => ['nullable', 'integer'],
+            // Lo que el cliente pagó de más por el medio de pago (p. ej. cuotas con tarjeta). Va aparte: no suma al total de la venta.
+            'recargo_medio_pago' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'punto' => ['nullable', 'string', 'max:20'],
             'solo_con_pago_completo' => ['nullable', 'boolean'],
+            // Datos del cliente completados en el modal (DNI, localidad, CP, teléfono): se guardan con el PUT al Central antes de confirmar.
+            'cliente' => ['nullable', 'array'],
+            ...DatosDeEnvio::reglas('cliente.'),
         ], [
             'pagos.*.cuenta.required' => 'Elegí la cuenta de cada pago.',
             'pagos.*.monto.required' => 'Ingresá el monto de cada pago.',
@@ -89,12 +107,14 @@ class PedidoConfirmacionController extends Controller
 
         $this->validarContraReferencias($validated);
 
+        $this->completarDatosDeEnvio($pedido, $validated, $edicion);
         ['pedido' => $confirmado, 'ya_confirmado' => $yaConfirmado] = $confirmacion->confirmar(
             $pedido,
             $vendedor,
             [
                 'pagos' => $validated['pagos'] ?? [],
                 'envio' => $validated['envio'],
+                'recargo_medio_pago' => $validated['recargo_medio_pago'] ?? null,
                 'punto' => $validated['punto'] ?? null,
                 'solo_con_pago_completo' => (bool) ($validated['solo_con_pago_completo'] ?? false),
             ],
@@ -106,9 +126,62 @@ class PedidoConfirmacionController extends Controller
             : 'Venta confirmada en el Sistema Central'.($confirmado->rukoz_numero_venta ? " (N° {$confirmado->rukoz_numero_venta})" : '').'.'
                 .($confirmado->rukoz_saldo !== null && (float) $confirmado->rukoz_saldo > 0.004
                     ? ' Queda con saldo $'.number_format((float) $confirmado->rukoz_saldo, 2, ',', '.').' en el Central.'
+                    : '')
+                .((float) ($validated['recargo_medio_pago'] ?? 0) > 0
+                    ? ' Recargo del medio de pago: $'.number_format((float) $validated['recargo_medio_pago'], 2, ',', '.').' (va aparte del total de la venta).'
                     : '');
 
         return redirect()->route('pedidos.show', $pedido)->with('success', $mensaje);
+    }
+
+    /**
+     * Un envío con transportista no se confirma sin DNI, localidad, código postal y teléfono del cliente (el empaquetador los
+     * necesita para despachar); un retiro en oficina no pide nada de eso. Lo que el vendedor completó en el modal se guarda ANTES
+     * de confirmar, con el mismo PUT al Central de la edición (las líneas no se tocan). Si ese guardado falla, no se confirma.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function completarDatosDeEnvio(Pedido $pedido, array $validated, PedidoEdicionService $edicion): void
+    {
+        $formas = collect(ReferenciasDelCentral::obtener()['formas_envio'])->keyBy('id');
+        $forma = $formas->get((int) $validated['envio']['forma_envio_id']);
+
+        // Sin la lista de formas no se sabe si es retiro: se toma lo que eligió el cliente.
+        $esRetiro = $forma !== null ? (bool) ($forma['es_retiro'] ?? false) : $pedido->esRetiro();
+
+        $cliente = $validated['cliente'] ?? [];
+        // Un retiro no pide estos datos: lo que se haya mandado igual se guarda, pero no bloquea.
+        $faltantes = $esRetiro ? [] : DatosDeEnvio::faltantes($pedido, $cliente);
+
+        if ($faltantes !== []) {
+            $errores = ['confirmacion' => 'Para despachar con transportista faltan datos del cliente: '.implode(', ', $faltantes).'. Completalos para confirmar.'];
+
+            foreach (array_keys($faltantes) as $columna) {
+                $errores['cliente.'.$columna] = 'Falta '.DatosDeEnvio::REQUERIDOS[$columna].'.';
+            }
+
+            throw ValidationException::withMessages($errores);
+        }
+
+        $cambios = array_filter(
+            $cliente,
+            fn ($valor, $columna) => trim((string) $valor) !== trim((string) $pedido->{$columna}),
+            ARRAY_FILTER_USE_BOTH
+        );
+
+        if ($cambios === []) {
+            return;
+        }
+
+        try {
+            $edicion->actualizarCliente($pedido, $cambios);
+        } catch (ValidationException $e) {
+            throw ValidationException::withMessages([
+                'confirmacion' => 'No pudimos guardar los datos del cliente, así que no se confirmó la venta: '.collect($e->errors())->flatten()->implode(' '),
+            ]);
+        }
+
+        $pedido->refresh();
     }
 
     /** El vendedor de la venta: el usuario logueado, salvo que un admin elija otro. */

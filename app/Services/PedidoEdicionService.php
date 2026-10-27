@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\EstadoPedido;
 use App\Enums\Sucursal;
-use App\Enums\TipoDescuento;
 use App\Exceptions\StockInsuficienteException;
 use App\Exceptions\VarianteRequeridaException;
 use App\Models\Addon;
@@ -12,8 +11,8 @@ use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\Producto;
 use App\Models\ProductoVariante;
-use App\Rukoz\EspejoStock;
 use App\Rukoz\ErroresDelCentral;
+use App\Rukoz\EspejoStock;
 use App\Rukoz\PedidoArmado;
 use App\Rukoz\PedidoParaCentral;
 use Illuminate\Support\Arr;
@@ -68,6 +67,20 @@ class PedidoEdicionService
             $pedido->estaConfirmado() => 'Este pedido ya está confirmado en el Sistema Central y es de solo lectura. Para corregirlo, anulá la venta allá y rehacelo.',
             default => 'Este pedido ya no tiene su reserva abierta en el Sistema Central: no se puede editar.',
         };
+    }
+
+    /**
+     * Guarda solo los datos del cliente (nombre, teléfono, DNI, provincia, ciudad, código postal, observaciones) sin tocar las
+     * líneas. Con reserva en el Central hace el mismo PUT que la edición completa, con las líneas actuales, y sube la versión;
+     * si el Central lo rechaza no se guarda nada.
+     *
+     * @param  array<string, mixed>  $cliente  Solo las claves de CAMPOS_CLIENTE; las que no vienen no se tocan.
+     *
+     * @throws ValidationException
+     */
+    public function actualizarCliente(Pedido $pedido, array $cliente): Pedido
+    {
+        return $this->actualizar($pedido, [...Arr::only($cliente, self::CAMPOS_CLIENTE), 'solo_cliente' => true]);
     }
 
     /**
@@ -128,21 +141,30 @@ class PedidoEdicionService
      */
     private function aplicarEdicion(Pedido $pedido, array $datos): void
     {
-        $this->aplicarItems($pedido, $datos['items'] ?? []);
-        $this->agregarItems($pedido, $datos['nuevos_items'] ?? []);
+        // `solo_cliente`: se guardan solo los datos del cliente y las líneas quedan EXACTAMENTE como están (a diferencia de la
+        // edición completa, donde las líneas que no vienen se quitan). El pedido que viaja al Central lleva las líneas actuales.
+        if (! ($datos['solo_cliente'] ?? false)) {
+            $this->aplicarItems($pedido, $datos['items'] ?? []);
+            $this->agregarItems($pedido, $datos['nuevos_items'] ?? []);
 
-        if (! $pedido->items()->exists()) {
-            throw ValidationException::withMessages([
-                'items' => 'El pedido necesita al menos un producto.',
-            ]);
+            if (! $pedido->items()->exists()) {
+                throw ValidationException::withMessages([
+                    'items' => 'El pedido necesita al menos un producto.',
+                ]);
+            }
+
+            $this->recalcularTotales($pedido);
         }
-
-        $this->recalcularTotales($pedido);
 
         $this->reasignarSucursalSiCambiaLaProvincia($pedido, $datos);
 
         $pedido->fill(Arr::only($datos, self::CAMPOS_CLIENTE));
-        $pedido->editado_at = now();
+
+        // Completar los datos del cliente no es editar el pedido: no se marca como «Editado».
+        if (! ($datos['solo_cliente'] ?? false)) {
+            $pedido->editado_at = now();
+        }
+
         $pedido->save();
     }
 
@@ -156,7 +178,8 @@ class PedidoEdicionService
      */
     private function reasignarSucursalSiCambiaLaProvincia(Pedido $pedido, array $datos): void
     {
-        if (! $pedido->usaCentral() || ! array_key_exists('cliente_provincia', $datos)) {
+        // Un retiro va a la oficina que eligió el cliente: la provincia no la cambia.
+        if (! $pedido->usaCentral() || $pedido->esRetiro() || ! array_key_exists('cliente_provincia', $datos)) {
             return;
         }
 
