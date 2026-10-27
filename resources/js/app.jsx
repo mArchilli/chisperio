@@ -10,6 +10,7 @@ import { WhatsAppSucursalProvider } from './Context/WhatsAppSucursalContext';
 import WhatsAppButton from './Components/WhatsAppButton';
 import CartButton from './Components/CartButton';
 import { isTrackablePath } from './lib/pixel';
+import { configurarSucursales } from './lib/whatsapp';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Chisperío';
 
@@ -49,15 +50,21 @@ createInertiaApp({
         root.render(
             <CartProvider>
                 <WhatsAppSucursalProvider>
-                    <Toaster position="top-center" />
+                    <Toaster position="top-center" containerStyle={{ top: 'calc(20px + env(safe-area-inset-top))' }} />
                     <App {...props}>
-                        {({ Component, props: pageProps, key }) => (
-                            <>
-                                <Component key={key} {...pageProps} />
-                                <CartButton />
-                                <WhatsAppButton />
-                            </>
-                        )}
+                        {({ Component, props: pageProps, key }) => {
+                            // Las sucursales (nombre, WhatsApp, qué provincia atiende cada una) las configura el admin y llegan en cada
+                            // respuesta: se cargan ANTES de dibujar la página, así ningún componente lee datos viejos.
+                            configurarSucursales(pageProps.sucursalesConfig);
+
+                            return (
+                                <>
+                                    <Component key={key} {...pageProps} />
+                                    <CartButton />
+                                    <WhatsAppButton />
+                                </>
+                            );
+                        }}
                     </App>
                 </WhatsAppSucursalProvider>
             </CartProvider>

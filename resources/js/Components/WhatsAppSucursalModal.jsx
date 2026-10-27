@@ -5,7 +5,7 @@ import {
     Transition,
     TransitionChild,
 } from '@headlessui/react';
-import { WHATSAPP_SUCURSALES, abrirWhatsApp } from '@/lib/whatsapp';
+import { getSucursalesActivas, abrirWhatsApp } from '@/lib/whatsapp';
 
 function WhatsAppIcon({ className = '' }) {
     return (
@@ -81,7 +81,7 @@ export default function WhatsAppSucursalModal({ abierto, mensaje, onClose }) {
                         </div>
 
                         <div className="mt-6 space-y-3">
-                            {WHATSAPP_SUCURSALES.map((sucursal) => (
+                            {getSucursalesActivas().map((sucursal) => (
                                 <button
                                     key={sucursal.id}
                                     type="button"

@@ -17,6 +17,7 @@ use App\Http\Controllers\ProductoController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ResenaController;
 use App\Http\Controllers\SubcategoriaController;
+use App\Http\Controllers\SucursalController;
 use App\Http\Controllers\TiendaController;
 use App\Http\Controllers\UsuarioController;
 use Illuminate\Support\Facades\Route;
@@ -121,6 +122,8 @@ Route::middleware('auth')->group(function () {
     // Edición: admin y vendedor (este último solo de su sucursal, ver autorizarSucursal).
     Route::get('admin/pedidos/{pedido}/editar', [PedidoController::class, 'edit'])->name('pedidos.edit');
     Route::put('admin/pedidos/{pedido}', [PedidoController::class, 'actualizar'])->name('pedidos.update');
+    // Checkout mínimo — completar los datos del cliente (DNI, localidad, CP…) sin tocar las líneas del pedido.
+    Route::patch('admin/pedidos/{pedido}/cliente', [PedidoController::class, 'actualizarCliente'])->name('pedidos.cliente');
     Route::patch('admin/pedidos/{pedido}/estado', [PedidoController::class, 'cambiarEstado'])->name('pedidos.cambiar-estado');
     // 11.4 — Confirmar la venta en el Sistema Central (admin y vendedor de la sucursal). `confirmacion` devuelve los datos del
     // modal (cuentas, formas de envío, vendedores) y se pide recién al abrirlo: la ficha del pedido no depende del Central.
@@ -238,6 +241,13 @@ Route::middleware('auth')->group(function () {
     Route::get('admin/metricas', [MetricasController::class, 'index'])
         ->middleware('role:admin')
         ->name('metricas.index');
+
+    // Sucursales: nombre, WhatsApp, punto del Central y qué provincias atiende cada una — solo admin (middleware role:admin, como
+    // el resto del panel de gestión; el vendedor recibe 403 y quien no inició sesión va al login).
+    Route::middleware('role:admin')->group(function () {
+        Route::get('admin/sucursales', [SucursalController::class, 'index'])->name('sucursales.index');
+        Route::put('admin/sucursales', [SucursalController::class, 'update'])->name('sucursales.update');
+    });
 
     // Rutas de Usuarios (alta y gestión de roles) — solo admin.
     Route::resource('admin/usuarios', UsuarioController::class)->except('show')->middleware('role:admin')->names([

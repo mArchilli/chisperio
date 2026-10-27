@@ -2,7 +2,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import AccionesCardAdmin from '@/Components/AccionesCardAdmin';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
-import { SUCURSAL_LABELS } from '@/lib/whatsapp';
+import { sucursalLabel } from '@/lib/whatsapp';
 
 export default function Index({ usuarios }) {
     const { auth, flash } = usePage().props;
@@ -104,9 +104,9 @@ export default function Index({ usuarios }) {
                                                 )}
                                             </div>
 
-                                            {SUCURSAL_LABELS[usuario.sucursal] && (
+                                            {sucursalLabel(usuario.sucursal) && (
                                                 <p className="mt-2 text-[11px] text-gray-600">
-                                                    <span className="font-semibold">Sucursal:</span> {SUCURSAL_LABELS[usuario.sucursal]}
+                                                    <span className="font-semibold">Sucursal:</span> {sucursalLabel(usuario.sucursal)}
                                                 </p>
                                             )}
                                         </div>
@@ -200,7 +200,7 @@ export default function Index({ usuarios }) {
                                                             </div>
                                                         </td>
                                                         <td className="px-6 py-5 text-sm text-gray-600">
-                                                            {SUCURSAL_LABELS[usuario.sucursal] || <span className="text-gray-300">—</span>}
+                                                            {sucursalLabel(usuario.sucursal) || <span className="text-gray-300">—</span>}
                                                         </td>
                                                         <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                                             <div className="flex justify-end gap-2">

@@ -8,6 +8,7 @@ use App\Rukoz\CheckoutCentral;
 use App\Rukoz\ConfirmacionDeVenta;
 use App\Rukoz\EspejoStock;
 use App\Rukoz\EstadoDesdeCentral;
+use App\Services\SucursalesService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
@@ -27,6 +28,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // La configuración de sucursales se lee una vez por request (y de la caché entre requests).
+        $this->app->singleton(SucursalesService::class);
+
         // Sin el interruptor del catálogo no se registra el proveedor: el paquete tampoco programa el sync diario.
         if (config('integracion.catalogo')) {
             $this->app->bind(ProveedorCatalogo::class, CatalogoDeChisperio::class);
@@ -89,6 +93,11 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('validar-cupon', fn (Request $request) => $this->limite(
             (int) config('limites.validar_cupon_por_minuto'),
+            $request
+        ));
+
+        RateLimiter::for('stock-carrito', fn (Request $request) => $this->limite(
+            (int) config('limites.stock_carrito_por_minuto'),
             $request
         ));
     }

@@ -2,23 +2,28 @@
 
 namespace App\Enums;
 
-use Illuminate\Support\Str;
+use App\Services\SucursalesService;
 
 /**
- * Sucursales de atención. Los `value` coinciden con los `id` de
- * `WHATSAPP_SUCURSALES` en `resources/js/lib/whatsapp.js` (el selector del
- * checkout manda ese id) — no cambiar esa correspondencia.
+ * Las sedes de atención. Los `value` son los ids fijos que guardan `pedidos.sucursal` y `users.sucursal` y los que usa el
+ * frontend (el checkout manda ese id) — no cambiar esa correspondencia.
  *
- * Qué provincia atiende cada sucursal está en `resources/data/provincias-por-sucursal.json`: una sola fuente para el checkout
- * (que la sugiere, `sucursalSugeridaId` en `whatsapp.js`) y para el servidor (`paraProvincia`, que decide el punto de atención
- * del pedido en el Central cuando cambia la provincia).
+ * Todo lo demás es configurable desde el admin («Sucursales») y vive en `SucursalesService`: el nombre, el WhatsApp, el código de
+ * punto del Central, si está activa y qué provincias atiende. Acá solo quedan los atajos para pedírselo.
  */
 enum Sucursal: string
 {
     case BuenosAires = 'buenos-aires';
     case Cordoba = 'cordoba';
 
+    /** El nombre configurado (el que el admin puede cambiar). */
     public function label(): string
+    {
+        return app(SucursalesService::class)->nombre($this);
+    }
+
+    /** El nombre de fábrica: solo es el respaldo si la sucursal no figura en la configuración. */
+    public function nombrePorDefecto(): string
     {
         return match ($this) {
             self::BuenosAires => 'Buenos Aires',
@@ -27,37 +32,11 @@ enum Sucursal: string
     }
 
     /**
-     * La sucursal que atiende `$provincia`; sin provincia o sin coincidencia, la de por defecto (Buenos Aires). La comparación
-     * ignora mayúsculas, acentos y espacios de más, porque en el admin la provincia es texto libre.
+     * La sucursal que atiende `$provincia` según la asignación configurada; sin provincia o sin coincidencia, la sucursal por
+     * defecto. La comparación ignora mayúsculas, acentos y espacios de más, porque en el admin la provincia es texto libre.
      */
     public static function paraProvincia(?string $provincia): self
     {
-        $regla = self::reglaDeProvincias();
-        $buscada = self::normalizarProvincia($provincia);
-
-        if ($buscada !== '') {
-            foreach ($regla['provincias'] as $sucursal => $provincias) {
-                foreach ($provincias as $nombre) {
-                    if (self::normalizarProvincia($nombre) === $buscada) {
-                        return self::tryFrom($sucursal) ?? self::from($regla['defecto']);
-                    }
-                }
-            }
-        }
-
-        return self::from($regla['defecto']);
-    }
-
-    /** @return array{defecto: string, provincias: array<string, list<string>>} */
-    private static function reglaDeProvincias(): array
-    {
-        static $regla = null;
-
-        return $regla ??= json_decode((string) file_get_contents(resource_path('data/provincias-por-sucursal.json')), true);
-    }
-
-    private static function normalizarProvincia(?string $provincia): string
-    {
-        return Str::lower(Str::ascii(trim((string) preg_replace('/\s+/u', ' ', (string) $provincia))));
+        return app(SucursalesService::class)->paraProvincia($provincia);
     }
 }
