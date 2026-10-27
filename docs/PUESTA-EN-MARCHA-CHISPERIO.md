@@ -294,6 +294,7 @@ Objetivo: que la tienda quede **igual que hoy** pero con el código nuevo y las 
    git checkout main && git pull --ff-only origin main      # o el tag de release que se acuerde
    git describe --tags --always
    ```
+   > Este release **borra** `resources/data/provincias-por-sucursal.json`: el reparto de provincias por sucursal ya no es un archivo, vive en la base (tablas de sucursales) y se edita en **Admin → Sucursales**. Si queda una copia del archivo en el hosting, no se usa (se puede borrar).
 3. **`.env`** (editar a mano, `nano .env`) — **todo apagado**:
    ```
    RUKOZ_INTEGRACION=false
@@ -314,7 +315,15 @@ Objetivo: que la tienda quede **igual que hoy** pero con el código nuevo y las 
    php artisan migrate --status | tail -15       # revisar qué va a correr
    php artisan migrate --force
    ```
-   Corren **las 4 migraciones de la web** (`2026_10_18_120000_add_marcas_de_uso_de_codigo_descuento_to_pedidos_table`, `2026_10_19_120000_add_rukoz_reserva_to_pedidos_table`, `2026_10_20_120000_add_confirmacion_de_venta_to_pedidos_table`, `2026_10_21_120000_add_punto_y_retencion_to_pedidos_table`; todas aditivas, columnas nuevas y *nullable*) **y** las del paquete: las tablas `rukoz_*` (`rukoz_requests`, `rukoz_inbox`, `rukoz_stock`, `rukoz_pedidos`, `rukoz_compensaciones`, `rukoz_estado`). Con la integración apagada el paquete **igual** carga sus migraciones, y está bien.
+   Corren **las 6 migraciones de la web** (`2026_10_18_120000_add_marcas_de_uso_de_codigo_descuento_to_pedidos_table`, `2026_10_19_120000_add_rukoz_reserva_to_pedidos_table`, `2026_10_20_120000_add_confirmacion_de_venta_to_pedidos_table`, `2026_10_21_120000_add_punto_y_retencion_to_pedidos_table`, `2026_10_26_120000_add_tipo_entrega_to_pedidos_table` y `2026_10_27_120000_create_sucursales_tables`; todas aditivas: columnas nuevas *nullable* y tablas nuevas) **y** las del paquete: las tablas `rukoz_*` (`rukoz_requests`, `rukoz_inbox`, `rukoz_stock`, `rukoz_pedidos`, `rukoz_compensaciones`, `rukoz_estado`). Con la integración apagada el paquete **igual** carga sus migraciones, y está bien.
+
+   **Sucursales (obligatorio, antes de encender la integración).** La migración `create_sucursales_tables` **carga** la configuración inicial de las sucursales desde `config/sucursales.php` y el `.env` *en el momento de migrar*: los WhatsApp salen de `SUCURSAL_WHATSAPP_BUENOS_AIRES` / `SUCURSAL_WHATSAPP_CORDOBA` (si no están en el `.env`, rigen los valores por defecto del archivo) y los puntos del Central de `INTEGRACION_PUNTO_BUENOS_AIRES` / `INTEGRACION_PUNTO_CORDOBA` (paso 5). Después de migrar, entrar como admin a **Admin → Sucursales** y comprobar:
+   - [ ] Están las **2 sucursales** (Buenos Aires y Córdoba), activas, con su **WhatsApp** correcto (formato internacional sin `+`).
+   - [ ] Los **puntos** son `BA` (Buenos Aires) y `CBA` (Córdoba). Si salieron vacíos porque el `.env` todavía no los tenía, cargarlos acá.
+   - [ ] Están asignadas las **24 provincias**: **14** a Buenos Aires y **10** a Córdoba, sin ninguna sin asignar.
+   - [ ] En el checkout público, elegir una provincia de cada sucursal y ver que dice «Te atiende …» con la sucursal correcta.
+
+   Recién con eso se sigue a los pasos 5 y 7 (no se enciende ninguna integración con las sucursales sin revisar: de ahí sale el `punto` de cada pedido).
 6. **Front y cachés:**
    - `npm run build` **en local**, y copiar `public/build` a `<PROYECTO>/public/build` **y** a `public_html/build` (los dos, como en las notas de deploy). El `index.php` de `public_html` no cambia.
    - ```bash
@@ -436,12 +445,13 @@ php artisan chisperio:vendedor-mapear <email|id> <id-vendedor-central> # uno por
 
 ### Paso 9 — Prueba de punta a punta con un pedido real chico
 
-Un pedido de verdad (de bajo valor, de un producto con stock en el Central), hecho en **producción** por alguien del equipo. Marcar los pasos al hacerlos:
+Un pedido de verdad (de bajo valor, de un producto con stock en el Central), hecho en **producción** por alguien del equipo. **Los pedidos de esta prueba se hacen desde un celular** (el link de WhatsApp en el celular abre la app directamente —deep link— y en la computadora abre WhatsApp Web, que no es lo mismo), y hacen falta **dos**: uno de **envío** (con provincia) y uno de **retiro en oficina**. Marcar los pasos al hacerlos:
 
 1. [ ] **Anotar** el disponible web del artículo en el Central **antes**.
-2. [ ] En la tienda: agregar el producto, hacer checkout, **«Finalizar por WhatsApp»**. Tiene que crearse sin error.
+2. [ ] En la tienda (**desde el celular**): agregar el producto, hacer checkout, **«Enviar por WhatsApp»**. Tiene que crearse sin error y abrirse la app de WhatsApp con el mensaje («Pedido #N», datos, productos, «Forma de pago: a coordinar por WhatsApp») hacia el número de la sucursal correcta. Hacerlo **dos veces**: un **envío** (elegir provincia; la sucursal que atiende la define la provincia) y un **retiro** (elegir la oficina). Revisar también el carrito y el checkout en el celular: la barra fija con el total y el botón, el aviso de stock y el detalle de cuotas.
 3. [ ] **Reserva:** el pedido aparece en el admin con `rukoz_ref` (`CHP-…`), estado `pendiente` / «reservado». En el Central: el pedido aparece **reservado** y el disponible web bajó en la cantidad pedida. (En la web, `php artisan chisperio:integracion-estado` → «reservas abiertas: 1».)
-4. [ ] **Confirmar:** en el admin de la web, abrir el pedido → **«Confirmar venta»** → forma de envío, transportista, costo de envío cobrado, pagos (con o sin pago) y vendedor → confirmar. La venta existe en el Central con número, y el pedido pasa a solo lectura con «número de venta», total, pagado y saldo. Probar la casilla **«Despachar solo con pago completo»** solo si la prueba incluye un saldo.
+4. [ ] **Confirmar:** en el admin de la web, abrir el pedido → **«Confirmar venta»** → forma de envío, transportista, costo de envío cobrado, pagos (con o sin pago) y vendedor → confirmar. La venta existe en el Central con número, y el pedido pasa a solo lectura con «número de venta», total, pagado y saldo. Probar la casilla **«Despachar solo con pago completo»** solo si la prueba incluye un saldo. **Confirmar uno con recargo del medio de pago** (el de envío, por ejemplo): en «Recargo del medio de pago» elegir un plan de tarjeta (p. ej. 6 cuotas) para que calcule el monto, o escribirlo, y confirmar. Verificar **en el Central**: la venta muestra el recargo (aparte del total, que no lo incluye), y llega a **Finanzas → Caja** (en el detalle de la cuenta del pago: «Recargo del medio de pago») y a **Finanzas → Resultados** («Recargos cobrados»). Confirmar el otro (retiro) sin recargo.
+   > **Saldo inicial de las cuentas.** Para que el **flujo de Caja** (Flujo mensual) muestre los recargos, las cuentas del Central tienen que tener **cargado su saldo inicial** (Finanzas → «Movimientos entre cuentas»; el aviso de la pantalla Caja lo indica): el Central **no suma** al total ni al flujo las cuentas sin saldo inicial. Sin eso, el recargo igual queda en la venta, en el saldo de la cuenta y en Resultados, pero el flujo mensual sale en blanco. Cargarlo **antes** de esta prueba.
 5. [ ] **Empaquetar y despachar en el Central:** el estado del pedido en la web **cambia solo** (webhook; si no llega, el feed lo trae en ≤ 5 min). Tiene que verse: empaquetado, despachado, el transportista y el número/enlace de seguimiento.
 6. [ ] En `php artisan rukoz:estado`: «Último webhook recibido» con la hora de la prueba (si dice `nunca`, el webhook **no entró** y se está viviendo del feed: volver a 1.5), «Inbox: fallidos» = 0.
 7. [ ] Probar **un segundo pedido** que se cancele (desde el admin, antes de confirmar): la reserva se libera en el Central y el disponible vuelve a lo que estaba.
@@ -488,7 +498,7 @@ php artisan config:clear && php artisan route:clear && php artisan view:clear
 php artisan up
 ```
 
-- **No se hace `migrate:rollback`.** Las 4 migraciones son aditivas (columnas y tablas nuevas, *nullable*); el código viejo las ignora y la base **no se toca**. Revertir la base solo con el backup del paso 2 y **solo si hay un daño real** en los datos (se pierde todo lo creado desde el backup).
+- **No se hace `migrate:rollback`.** Las 6 migraciones son aditivas (columnas y tablas nuevas, *nullable*); el código viejo las ignora y la base **no se toca**. Revertir la base solo con el backup del paso 2 y **solo si hay un daño real** en los datos (se pierde todo lo creado desde el backup).
 - Los pedidos creados con la integración encendida **quedan en la base** con sus columnas `rukoz_*` y siguen visibles como pedidos normales para el código viejo, que no sabe de reservas ni de confirmación: tratarlos como en el Nivel 1.
 
 ### Paso 11 — Monitoreo de los primeros días
