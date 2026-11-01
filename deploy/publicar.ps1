@@ -221,6 +221,6 @@ else {
 if ($script:enServidor -and -not $Ensayo) {
     Write-Host ''
     Write-Host '  >> REVOCÁ AHORA el token de GitHub del deploy: GitHub -> Settings -> Developer settings -> Personal access tokens.' -ForegroundColor Yellow
-    Write-Host '     (El servidor ya lo borró de su configuración, pero solo GitHub puede revocarlo.)' -ForegroundColor Yellow
+    Write-Host '     (Solo GitHub puede revocarlo. Si el servidor avisó "NO pude borrar el token de composer", borrá también ~/.config/composer/auth.json en el hosting.)' -ForegroundColor Yellow
 }
 exit $codigo

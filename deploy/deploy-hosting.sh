@@ -43,6 +43,8 @@ PUB_DIR="$DOM/public_html"
 ENV_APP="$APP_DIR/.env"
 PHP="${PHP:-php}"
 COMPOSER="${COMPOSER:-composer2}"
+# Carpetas donde composer guarda su auth.json global. Se miran los ARCHIVOS: preguntarle a composer (`composer config --global …`) RE-CREA un auth.json vacío cuando falta.
+DIRS_COMPOSER=("${COMPOSER_HOME:-$HOME/.config/composer}" "${XDG_CONFIG_HOME:-$HOME/.config}/composer" "$HOME/.composer")
 RAMA="${RAMA:-main}"
 REPO_URL="https://github.com/mArchilli/chisperio.git"
 BACKUP_ROOT="${BACKUP_ROOT:-$HOME/backups-chisperio}"
@@ -90,6 +92,9 @@ CODIGO_TOCADO=0        # 1 desde el primer cambio al código / .env
 VENDOR_TOCADO=0        # 1 desde que composer puede haber tocado vendor/
 BASE_TOCADA=0          # 1 desde que corre migrate
 BUILD_TOCADO=0         # 1 desde que se copia el build
+LOG_ACTIVO=0           # 1 mientras la salida va también al archivo de log (iniciar_log)
+TEE_PID=""
+TEE_OPCIONES=()        # --output-error=warn si el tee del servidor lo soporta (lo decide verificar_capacidades)
 CONFIRMADO=0           # 1 desde que se escribió DEPLOY (a partir de ahí el token de composer se borra pase lo que pase)
 NUEVA_CLAVE_DB=""      # con --nueva-clave-db: la clave nueva de la base (solo en memoria)
 CLAVE_DB_ACTIVA=0      # 1 si se pidió --nueva-clave-db
@@ -110,6 +115,25 @@ TMP=""
 ERRORES_LOG_ANTES=0
 declare -A BASE_HTTP=()
 DB_HOST="" DB_PORT="" DB_USER="" DB_NAME="" DB_PASS=""
+
+# Log a archivo SIN sustitución de procesos (el hosting no tiene /dev/fd, así que ni la entrada ni la salida por sustitución andan): un FIFO con `tee` en segundo plano.
+# El tee conserva la terminal original como salida y SIGPIPE ignorado, así que si se corta el SSH sigue escribiendo el log.
+iniciar_log() {
+    local fifo="$TMP/log.fifo"
+    mkfifo "$fifo" || fallar "No pude crear el FIFO del log."
+    exec 3>&1 4>&2
+    ( trap '' PIPE; exec tee -a "${TEE_OPCIONES[@]}" "$LOG_FILE" < "$fifo" ) &
+    TEE_PID=$!
+    exec > "$fifo" 2>&1
+    LOG_ACTIVO=1
+}
+
+cerrar_log() {   # devuelve la salida a la terminal; el tee ve EOF, termina y se lo espera
+    [ "$LOG_ACTIVO" = "1" ] || return 0
+    LOG_ACTIVO=0
+    exec 1>&3 2>&4 3>&- 4>&-
+    wait "$TEE_PID" 2>/dev/null || true
+}
 
 cerrar_paso() {
     if [ "$PASO_ACTUAL" != "inicio" ]; then
@@ -163,21 +187,23 @@ pedir_clave_db() {   # --nueva-clave-db: read -s, dos veces, sin eco. Va entre c
 }
 
 borrar_token_composer() {   # saca el token de GitHub de la cuenta: config global de composer y todos los auth.json. Idempotente. «-q» = sin mensaje de éxito.
-    local casa d restos=0
-    casa="$("$COMPOSER" config --global home 2>/dev/null || true)"
-    "$COMPOSER" config --global --unset github-oauth.github.com >/dev/null 2>&1 || true
-    "$COMPOSER" config --global --auth --unset github-oauth.github.com >/dev/null 2>&1 || true
-    for d in "$casa" "$HOME/.composer" "$HOME/.config/composer" "$APP_DIR"; do
-        [ -z "$d" ] || rm -f "$d/auth.json" 2>/dev/null || true
+    local d restos=0
+    # Solo se llama a composer si el token pudo quedar en config.json (y en una carpeta que ya existe). Cada `composer config --global`
+    # crea un auth.json vacío si falta: por eso los archivos se borran DESPUÉS y la verificación mira archivos, no le pregunta a composer.
+    for d in "${DIRS_COMPOSER[@]}"; do
+        if [ -f "$d/config.json" ] && grep 'github-oauth' "$d/config.json" >/dev/null 2>&1; then
+            COMPOSER_HOME="$d" "$COMPOSER" config --global --unset github-oauth.github.com >/dev/null 2>&1 || true
+        fi
     done
-    [ -z "$("$COMPOSER" config --global github-oauth.github.com 2>/dev/null || true)" ] || restos=1
-    for d in "$casa" "$HOME/.composer" "$HOME/.config/composer" "$APP_DIR"; do
-        [ -z "$d" ] || [ ! -e "$d/auth.json" ] || restos=1
+    for d in "${DIRS_COMPOSER[@]}" "$APP_DIR"; do rm -f "$d/auth.json" 2>/dev/null || true; done   # los que no existan se ignoran
+    for d in "${DIRS_COMPOSER[@]}" "$APP_DIR"; do
+        [ ! -e "$d/auth.json" ] || restos=1
+        if [ -f "$d/config.json" ] && grep '"github.com"' "$d/config.json" >/dev/null 2>&1; then restos=1; fi
     done
     if [ "$restos" = "1" ]; then
-        aviso "NO pude borrar el token de composer: sacalo a mano (rm ~/.config/composer/auth.json ~/.composer/auth.json) y revocalo en GitHub."
+        aviso "NO pude borrar el token de composer: sacalo a mano (rm ~/.config/composer/auth.json ~/.composer/auth.json; revisá github-oauth en ~/.config/composer/config.json) y revocalo en GitHub."
     elif [ "${1:-}" != "-q" ]; then
-        ok "Token de GitHub borrado de la cuenta (config global y auth.json). Revocalo también en GitHub."
+        ok "Token de GitHub borrado de la cuenta (auth.json y config global). Revocalo también en GitHub."
     fi
 }
 sql()  { MYSQL_PWD="$DB_PASS" mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" -N -B -e "$1"; }
@@ -250,6 +276,7 @@ al_salir() {
     trap - EXIT INT TERM
 
     if [ "$TERMINADO" = "1" ]; then
+        cerrar_log
         [ -z "$TMP" ] || rm -rf "$TMP"
         exit 0
     fi
@@ -285,12 +312,47 @@ al_salir() {
         printf '\nPasos completados:\n' >&2
         printf '  %s\n' "${RESUMEN[@]}" >&2
     fi
+    cerrar_log
     [ -z "$TMP" ] || rm -rf "$TMP"
     exit "$rc"
 }
 
 # --- Verificaciones (las hace también --ensayo) ------------------------------------------------------------------------------------
+# Prueba, ANTES de tocar nada, que el shell y las herramientas del hosting sirven para lo que el script usa. Este hosting no tiene /dev/fd
+# (no andan las sustituciones de procesos de bash): el script usa archivos temporales y un FIFO, y acá se comprueba que eso funciona de verdad.
+verificar_capacidades() {
+    paso "0a · Capacidades del shell y de las herramientas"
+    { [ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 4 ]; }; } || fallar "Hace falta bash >= 4.4 (arrays asociativos y arrays vacíos con set -u); hay $BASH_VERSION."
+    local c faltan=()
+    for c in awk comm cmp cut date df du gunzip gzip install mkfifo mktemp od rm sed sort stat tar tee timeout tr xargs; do
+        command -v "$c" >/dev/null 2>&1 || faltan+=("$c")
+    done
+    [ "${#faltan[@]}" = "0" ] || fallar "Faltan comandos en el servidor: ${faltan[*]}"
+
+    [ -d "$TMP" ] && [ -w "$TMP" ] || fallar "El directorio temporal $TMP no es escribible."
+    [ -r /dev/urandom ] || fallar "No se puede leer /dev/urandom (se usa para la clave del bypass de mantenimiento)."
+    ( exec 3>&1 && printf 'dup\n' >&3 ) >/dev/null 2>&1 || fallar "El shell no puede duplicar descriptores (exec 3>&1)."
+
+    # FIFO + tee: reemplaza a la redirección de salida hacia un tee por sustitución de procesos
+    local f="$TMP/prueba.fifo" salida="$TMP/prueba.out"
+    mkfifo "$f" 2>/dev/null || fallar "mkfifo no funciona en $TMP: no se puede armar el log del deploy."
+    ( trap '' PIPE; exec tee -a "$salida" < "$f" >/dev/null ) &
+    local pid=$!
+    timeout 10 sh -c 'echo prueba-log > "$1"' _ "$f" || { kill "$pid" 2>/dev/null; fallar "El FIFO no se pudo leer/escribir (timeout)."; }
+    wait "$pid" 2>/dev/null || true
+    grep -x 'prueba-log' "$salida" >/dev/null 2>&1 || fallar "El FIFO con tee no devolvió lo escrito."
+    rm -f "$f" "$salida"
+    if echo x | tee --output-error=warn /dev/null >/dev/null 2>&1; then TEE_OPCIONES=(--output-error=warn); fi
+
+    # poner_env pasa el valor por el entorno de awk; las barras invertidas tienen que llegar intactas.
+    [ "$(PE_X='a\b&c|d' awk 'BEGIN { printf "%s", ENVIRON["PE_X"] }')" = 'a\b&c|d' ] || fallar "awk no respeta ENVIRON: no se puede escribir el .env con seguridad."
+
+    ok "bash ${BASH_VERSION%%(*} · FIFO + tee, dup de descriptores y awk/ENVIRON andan"
+    [ -e /dev/fd ] || log "  (este hosting no tiene /dev/fd: el script no usa sustitución de procesos)"
+}
+
 verificar_servidor() {
+    verificar_capacidades
     paso "0 · Servidor, PHP y árbol de git"
     [ -d "$APP_DIR/.git" ] || fallar "No encuentro el clon de git en $APP_DIR."
     [ -d "$PUB_DIR" ] && [ -f "$PUB_DIR/index.php" ] || fallar "No encuentro la raíz web $PUB_DIR."
@@ -341,8 +403,10 @@ verificar_servidor() {
 
 verificar_token() {
     paso "0b · Token de GitHub para $PAQUETE (repo privado)"
-    local tok code
-    tok="$("$COMPOSER" config --global github-oauth.github.com 2>/dev/null || true)"
+    local tok code d carpeta=""
+    for d in "${DIRS_COMPOSER[@]}"; do if [ -f "$d/auth.json" ]; then carpeta="$d"; fi; done   # sin auth.json no se llama a composer (lo crearía vacío)
+    [ -n "$carpeta" ] || fallar "No hay token de GitHub en composer (no existe auth.json). Cargalo una vez (docs/PUESTA-EN-MARCHA-CHISPERIO.md, Anexo A):  read -rsp 'Token: ' T; $COMPOSER config --global github-oauth.github.com \"\$T\"; unset T"
+    tok="$(COMPOSER_HOME="$carpeta" "$COMPOSER" config --global github-oauth.github.com 2>/dev/null || true)"
     [ -n "$tok" ] || fallar "No hay token de GitHub en composer. Cargalo una vez (docs/PUESTA-EN-MARCHA-CHISPERIO.md, Anexo A):  read -rsp 'Token: ' T; $COMPOSER config --global github-oauth.github.com \"\$T\"; unset T"
     code="$(printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -sS -K - -o /dev/null -m 20 -w '%{http_code}' "$PAQUETE_API" 2>/dev/null)" || code="000"
     tok=""
@@ -473,10 +537,11 @@ actualizar_codigo() {
 
     # public/ del repo → public_html, SOLO lo que cambió entre los dos commits (lo demás de public_html no se toca).
     local f copiados=0
+    gitc diff --name-only --diff-filter=AM "$SHA_PREVIO" "$SHA_DESTINO" -- public ':!public/build' > "$TMP/public-cambiados"
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         install -D -m 644 "$APP_DIR/$f" "$PUB_DIR/${f#public/}"; copiados=$((copiados + 1)); log "  public_html/${f#public/}"
-    done < <(gitc diff --name-only --diff-filter=AM "$SHA_PREVIO" "$SHA_DESTINO" -- public ':!public/build')
+    done < "$TMP/public-cambiados"   # redirección desde archivo (no pipe): el bucle corre en el shell principal y `copiados` se conserva
     quitar_public_del_clon
     ok "Código en ${SHA_DESTINO:0:7} · archivos de public/ actualizados en public_html: $copiados"
     [ ! -f "$APP_DIR/resources/data/provincias-por-sucursal.json" ] || log "  (resources/data/provincias-por-sucursal.json ya no está en el repo: las provincias viven en la base)"
@@ -730,7 +795,7 @@ main() {
         backup_archivos
         poner_en_mantenimiento
     fi
-    exec > >(tee -a "$LOG_FILE") 2>&1   # desde acá todo queda también en el backup/deploy.log
+    iniciar_log   # desde acá todo queda también en el backup/deploy.log
     backup_base
     actualizar_codigo
     apagar_integraciones
