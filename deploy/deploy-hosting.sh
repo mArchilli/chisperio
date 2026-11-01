@@ -7,23 +7,24 @@
 #   --nueva-clave-db                                     pide la NUEVA DB_PASSWORD (ya cambiada en hPanel), la escribe en el .env dentro
 #                                                        de la ventana de mantenimiento y verifica que la app conecta (si no, vuelta atrás)
 #
-# Siempre (deploy real): rota APP_KEY dentro del mantenimiento (se cierran las sesiones; no hay datos cifrados con esa clave), borra el token
-# de GitHub de composer apenas termina composer install (también si falla) y deja el .env en permisos 600 al final.
-# El ensayo exige que el token de composer esté cargado (lo verifica contra GitHub) y NO lo borra.
+# Siempre (deploy real): rota APP_KEY dentro del mantenimiento (se cierran las sesiones; no hay datos cifrados con esa clave) y deja el
+# .env en permisos 600 al final. NO ejecuta composer (este hosting tiene proc_open deshabilitado) ni usa token de GitHub: vendor/ se arma
+# EN LOCAL (publicar.ps1) y llega como vendor.tar.gz, igual que build.tar.gz.
 #
 # Se ejecuta como el usuario del hosting (u355976033), sin sudo. Vive en ~/deploy-chisperio junto a build.tar.gz (el `public/build`
-# compilado EN LOCAL: en el hosting no se compila) y no necesita nada más del repo.
+# compilado EN LOCAL: en el hosting no se compila) y vendor.tar.gz (composer install --no-dev hecho en local) y no necesita nada más del repo.
 #
 # Estructura del hosting (relevada): proyecto = ~/domains/chisperio.com.ar/laravel (clon de git, remote público de GitHub);
 # raíz web = ~/domains/chisperio.com.ar/public_html (copia de public/ + build + contenido que NO está en git: productos, videos, mundial…).
 # bootstrap/app.php usa ../public_html como public_path. Por eso el clon tiene public/ borrado a propósito y este script lo mantiene así.
 #
 # Qué hace, en orden (cada paso con su log; al final, un resumen):
-#   0  verifica servidor, PHP/extensiones, árbol de git, token de composer, build.tar.gz (mismo commit que se despliega), base y salida
+#   0  verifica servidor, PHP/extensiones, árbol de git, build.tar.gz y vendor.tar.gz (mismo commit que se despliega; el vendor se extrae
+#      en un directorio temporal y se prueba con PHP), base y salida
 #   1  mide la tienda de hoy (códigos HTTP y título de las páginas) para comparar después
 #   2  backup de archivos (laravel/ y public_html/) · mantenimiento (con clave de bypass) · backup de la base
 #   3  código: git reset --hard al commit de main · public/ → public_html solo si cambió · .env con todo apagado
-#   4  composer install --no-dev (rukoz/core-client desde GitHub con el token) · se borra el token · APP_KEY nueva ·
+#   4  vendor.tar.gz → vendor.nuevo → vendor (el viejo se guarda en el backup) + package:discover · APP_KEY nueva ·
 #      (con --nueva-clave-db) DB_PASSWORD nueva y prueba de conexión · migrate --force (6 de la web + 7 del paquete)
 #   5  build compilado en local → public_html/build y laravel/public/build · cachés
 #   6  verificación con bypass de mantenimiento: la tienda responde igual, integraciones apagadas, sin errores nuevos en el log
@@ -42,16 +43,14 @@ APP_DIR="$DOM/laravel"
 PUB_DIR="$DOM/public_html"
 ENV_APP="$APP_DIR/.env"
 PHP="${PHP:-php}"
-COMPOSER="${COMPOSER:-composer2}"
-# Carpetas donde composer guarda su auth.json global. Se miran los ARCHIVOS: preguntarle a composer (`composer config --global …`) RE-CREA un auth.json vacío cuando falta.
-DIRS_COMPOSER=("${COMPOSER_HOME:-$HOME/.config/composer}" "${XDG_CONFIG_HOME:-$HOME/.config}/composer" "$HOME/.composer")
 RAMA="${RAMA:-main}"
 REPO_URL="https://github.com/mArchilli/chisperio.git"
 BACKUP_ROOT="${BACKUP_ROOT:-$HOME/backups-chisperio}"
 ESPACIO_MIN_MB=3000
 PAQUETE="rukoz/core-client"
 PAQUETE_VERSION="0.1.2"
-PAQUETE_API="https://api.github.com/repos/mArchilli/rukoz-core-client"
+PAQUETE_CLASE='Rukoz\CoreClient\CoreClientServiceProvider'
+AUTH_JSON_VIEJOS=("$HOME/.config/composer/auth.json" "$HOME/.composer/auth.json")   # restos de los intentos con composer en el servidor
 MIGRACIONES_WEB=(
     2026_10_18_120000_add_marcas_de_uso_de_codigo_descuento_to_pedidos_table
     2026_10_19_120000_add_rukoz_reserva_to_pedidos_table
@@ -89,13 +88,12 @@ PASO_ACTUAL="inicio"
 PASO_T0=$SECONDS
 SISTEMA_TOCADO=0       # 1 desde que se pone el sitio en mantenimiento (antes de eso no se cambió nada)
 CODIGO_TOCADO=0        # 1 desde el primer cambio al código / .env
-VENDOR_TOCADO=0        # 1 desde que composer puede haber tocado vendor/
+VENDOR_TOCADO=0        # 1 desde que se empieza a cambiar vendor/
 BASE_TOCADA=0          # 1 desde que corre migrate
 BUILD_TOCADO=0         # 1 desde que se copia el build
 LOG_ACTIVO=0           # 1 mientras la salida va también al archivo de log (iniciar_log)
 TEE_PID=""
 TEE_OPCIONES=()        # --output-error=warn si el tee del servidor lo soporta (lo decide verificar_capacidades)
-CONFIRMADO=0           # 1 desde que se escribió DEPLOY (a partir de ahí el token de composer se borra pase lo que pase)
 NUEVA_CLAVE_DB=""      # con --nueva-clave-db: la clave nueva de la base (solo en memoria)
 CLAVE_DB_ACTIVA=0      # 1 si se pidió --nueva-clave-db
 CLAVE_DB_VERIFICADA=0  # 1 cuando la clave nueva conectó a la base
@@ -104,6 +102,7 @@ RESUMEN=()
 SCRIPT=""
 SUBIDA=""
 BUILD_TGZ=""
+VENDOR_TGZ=""
 BACKUP=""
 LOG_FILE=""
 SHA_PREVIO=""
@@ -186,26 +185,6 @@ pedir_clave_db() {   # --nueva-clave-db: read -s, dos veces, sin eco. Va entre c
     fallar "Tres intentos fallidos con la clave."
 }
 
-borrar_token_composer() {   # saca el token de GitHub de la cuenta: config global de composer y todos los auth.json. Idempotente. «-q» = sin mensaje de éxito.
-    local d restos=0
-    # Solo se llama a composer si el token pudo quedar en config.json (y en una carpeta que ya existe). Cada `composer config --global`
-    # crea un auth.json vacío si falta: por eso los archivos se borran DESPUÉS y la verificación mira archivos, no le pregunta a composer.
-    for d in "${DIRS_COMPOSER[@]}"; do
-        if [ -f "$d/config.json" ] && grep 'github-oauth' "$d/config.json" >/dev/null 2>&1; then
-            COMPOSER_HOME="$d" "$COMPOSER" config --global --unset github-oauth.github.com >/dev/null 2>&1 || true
-        fi
-    done
-    for d in "${DIRS_COMPOSER[@]}" "$APP_DIR"; do rm -f "$d/auth.json" 2>/dev/null || true; done   # los que no existan se ignoran
-    for d in "${DIRS_COMPOSER[@]}" "$APP_DIR"; do
-        [ ! -e "$d/auth.json" ] || restos=1
-        if [ -f "$d/config.json" ] && grep '"github.com"' "$d/config.json" >/dev/null 2>&1; then restos=1; fi
-    done
-    if [ "$restos" = "1" ]; then
-        aviso "NO pude borrar el token de composer: sacalo a mano (rm ~/.config/composer/auth.json ~/.composer/auth.json; revisá github-oauth en ~/.config/composer/config.json) y revocalo en GitHub."
-    elif [ "${1:-}" != "-q" ]; then
-        ok "Token de GitHub borrado de la cuenta (auth.json y config global). Revocalo también en GitHub."
-    fi
-}
 sql()  { MYSQL_PWD="$DB_PASS" mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" -N -B -e "$1"; }
 dump() { MYSQL_PWD="$DB_PASS" mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" --single-transaction --routines --triggers --default-character-set=utf8mb4 "$DB_NAME"; }
 
@@ -240,8 +219,13 @@ volver_atras() {
         poner_env DB_PASSWORD "'$NUEVA_CLAVE_DB'" && ok ".env con la clave NUEVA de la base" || { aviso "No pude poner la clave nueva de la base en el .env: sin eso la tienda no conecta."; fallos=1; }
     fi
     if [ "$VENDOR_TOCADO" = "1" ]; then
-        rm -rf "$APP_DIR/vendor" "$APP_DIR/bootstrap/cache"
-        tar -xzf "$BACKUP/laravel.tar.gz" -C "$DOM" laravel/vendor laravel/bootstrap/cache && ok "vendor y bootstrap/cache restaurados" || { aviso "No pude restaurar vendor/."; fallos=1; }
+        rm -rf "$APP_DIR/vendor" "$APP_DIR/vendor.nuevo" "$APP_DIR/bootstrap/cache"
+        if [ -d "$BACKUP/vendor.viejo" ]; then   # lo normal: el vendor viejo se guardó con un mv en el backup, se devuelve con otro mv
+            mv "$BACKUP/vendor.viejo" "$APP_DIR/vendor" && tar -xzf "$BACKUP/laravel.tar.gz" -C "$DOM" laravel/bootstrap/cache \
+                && ok "vendor viejo devuelto (mv) y bootstrap/cache restaurado" || { aviso "No pude devolver el vendor viejo desde $BACKUP/vendor.viejo."; fallos=1; }
+        else   # el fallo fue antes de mover el vendor viejo, o se perdió: se saca del tar del backup
+            tar -xzf "$BACKUP/laravel.tar.gz" -C "$DOM" laravel/vendor laravel/bootstrap/cache && ok "vendor y bootstrap/cache restaurados desde el tar" || { aviso "No pude restaurar vendor/."; fallos=1; }
+        fi
     fi
     if [ "$BUILD_TOCADO" = "1" ]; then
         rm -rf "$PUB_DIR/build" "$APP_DIR/public/build"
@@ -284,11 +268,6 @@ al_salir() {
     [ "$rc" -ne 0 ] || rc=1
     printf '\n%s============================ EL DEPLOY SE DETUVO ============================%s\n' "$C_ERROR" "$C_FIN" >&2
     printf 'Paso que falló: %s\n' "$PASO_ACTUAL" >&2
-
-    # El token de GitHub no se queda en la cuenta: desde que se confirmó el deploy se borra pase lo que pase.
-    if [ "$ENSAYO" = "0" ]; then
-        if [ "$CONFIRMADO" = "1" ]; then borrar_token_composer -q; else printf '%sEl token de composer sigue cargado%s (falló antes de confirmar): si no vas a reintentar ya, borralo con  composer2 config --global --unset github-oauth.github.com\n' "$C_AVISO" "$C_FIN" >&2; fi
-    fi
 
     if [ "$SISTEMA_TOCADO" = "0" ]; then
         printf '%sNo se modificó nada%s (falló antes de poner el sitio en mantenimiento). Corregí lo que dice arriba y volvé a correr el script.\n' "$C_OK" "$C_FIN" >&2
@@ -344,6 +323,11 @@ verificar_capacidades() {
     rm -f "$f" "$salida"
     if echo x | tee --output-error=warn /dev/null >/dev/null 2>&1; then TEE_OPCIONES=(--output-error=warn); fi
 
+    # tar con --strip-components (así se extrae vendor.tar.gz directamente a vendor.nuevo)
+    mkdir -p "$TMP/tp/vendor" "$TMP/tp2" && echo x > "$TMP/tp/vendor/f" && tar -czf "$TMP/tp.tgz" -C "$TMP/tp" vendor \
+        && tar -xzf "$TMP/tp.tgz" -C "$TMP/tp2" --strip-components=1 vendor && [ -f "$TMP/tp2/f" ] || fallar "tar del servidor no soporta --strip-components."
+    rm -rf "$TMP/tp" "$TMP/tp2" "$TMP/tp.tgz"
+
     # poner_env pasa el valor por el entorno de awk; las barras invertidas tienen que llegar intactas.
     [ "$(PE_X='a\b&c|d' awk 'BEGIN { printf "%s", ENVIRON["PE_X"] }')" = 'a\b&c|d' ] || fallar "awk no respeta ENVIRON: no se puede escribir el .env con seguridad."
 
@@ -365,10 +349,9 @@ verificar_servidor() {
     for e in "${EXTENSIONES[@]}"; do "$PHP" -m | grep -ix "$e" >/dev/null || faltan+=("$e"); done
     [ "${#faltan[@]}" = "0" ] || fallar "Faltan extensiones de PHP: ${faltan[*]}"
     ok "PHP CLI $v con las extensiones necesarias"
+    # Este hosting tiene proc_open, exec, system, popen, shell_exec, passthru y symlink deshabilitados: no hay composer ni Process de Symfony.
+    log "  disable_functions de la CLI: $("$PHP" -r 'echo ini_get("disable_functions");' | tr ',' ' ')"
 
-    local c; c="$("$COMPOSER" --version 2>/dev/null | head -n 1)" || true
-    [ -n "$c" ] || fallar "No encuentro $COMPOSER."
-    ok "$c"
     command -v git >/dev/null && command -v mysql >/dev/null && command -v mysqldump >/dev/null && command -v curl >/dev/null \
         || fallar "Faltan git, mysql, mysqldump o curl."
     ok "git, mysql, mysqldump y curl disponibles"
@@ -401,17 +384,53 @@ verificar_servidor() {
     ok "Destino: $RAMA = ${SHA_DESTINO:0:7}"
 }
 
-verificar_token() {
-    paso "0b · Token de GitHub para $PAQUETE (repo privado)"
-    local tok code d carpeta=""
-    for d in "${DIRS_COMPOSER[@]}"; do if [ -f "$d/auth.json" ]; then carpeta="$d"; fi; done   # sin auth.json no se llama a composer (lo crearía vacío)
-    [ -n "$carpeta" ] || fallar "No hay token de GitHub en composer (no existe auth.json). Cargalo una vez (docs/PUESTA-EN-MARCHA-CHISPERIO.md, Anexo A):  read -rsp 'Token: ' T; $COMPOSER config --global github-oauth.github.com \"\$T\"; unset T"
-    tok="$(COMPOSER_HOME="$carpeta" "$COMPOSER" config --global github-oauth.github.com 2>/dev/null || true)"
-    [ -n "$tok" ] || fallar "No hay token de GitHub en composer. Cargalo una vez (docs/PUESTA-EN-MARCHA-CHISPERIO.md, Anexo A):  read -rsp 'Token: ' T; $COMPOSER config --global github-oauth.github.com \"\$T\"; unset T"
-    code="$(printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -sS -K - -o /dev/null -m 20 -w '%{http_code}' "$PAQUETE_API" 2>/dev/null)" || code="000"
-    tok=""
-    [ "$code" = "200" ] || fallar "El token no da acceso a $PAQUETE (GitHub respondió $code). Revisá que sea de solo lectura sobre ese repo y no esté vencido."
-    ok "El token ve el repo del paquete"
+
+version_en_vendor() {   # versión de rukoz/core-client según vendor/composer/installed.json (sin la «v»)
+    "$PHP" -r '$j = json_decode(file_get_contents($argv[1] . "/composer/installed.json"), true); foreach (($j["packages"] ?? $j) as $p) { if (($p["name"] ?? "") === "rukoz/core-client") { echo ltrim($p["version"], "v"); } }' "$1"
+}
+
+limpiar_restos_token() {   # el servidor ya no usa composer ni token de GitHub: lo que haya quedado de los intentos anteriores se saca
+    paso "0b · Restos de composer / token de GitHub en la cuenta"
+    local a hay=0
+    for a in "${AUTH_JSON_VIEJOS[@]}"; do
+        [ -e "$a" ] || continue
+        hay=1
+        if [ "$ENSAYO" = "1" ]; then
+            aviso "Existe $a (resto de un intento anterior con composer). El deploy real lo borra."
+        else
+            rm -f "$a" || fallar "No pude borrar $a."
+            aviso "Se borró $a (resto de un intento anterior con composer). Revocá también el token en GitHub: ya no se usa en el servidor."
+        fi
+    done
+    [ "$hay" = "1" ] || ok "No hay auth.json de composer en la cuenta"
+}
+
+verificar_vendor() {
+    paso "0c · vendor.tar.gz (composer install --no-dev hecho en local)"
+    [ -f "$VENDOR_TGZ" ] || fallar "Falta $VENDOR_TGZ: lo arma publicar.ps1 (composer install --no-dev en local) y lo sube."
+    tar -tzf "$VENDOR_TGZ" > "$TMP/vendor.lista" || fallar "$VENDOR_TGZ está dañado."
+    local commit f
+    commit="$(tar -xzOf "$VENDOR_TGZ" BUILD_COMMIT 2>/dev/null | tr -d '[:space:]')" || true
+    [ -n "$commit" ] || fallar "vendor.tar.gz no trae BUILD_COMMIT."
+    [ "$commit" = "$SHA_DESTINO" ] || fallar "El vendor es del commit ${commit:0:7} pero se va a desplegar ${SHA_DESTINO:0:7} (otro composer.lock). Volvé a correr publicar.ps1."
+    for f in vendor/autoload.php vendor/composer/installed.json vendor/composer/platform_check.php vendor/rukoz/core-client/composer.json; do
+        grep -x "$f" "$TMP/vendor.lista" >/dev/null || fallar "vendor.tar.gz no trae $f."
+    done
+    ! grep '^vendor/phpunit/' "$TMP/vendor.lista" >/dev/null || fallar "vendor.tar.gz trae dependencias de desarrollo (phpunit)."
+
+    # Prueba real, sin tocar el sitio: se extrae en un directorio temporal y PHP carga el autoload (que además corre platform_check.php:
+    # versión de PHP y extensiones que exige el composer.lock, contra ESTE servidor).
+    rm -rf "$TMP/vendor-prueba"; mkdir "$TMP/vendor-prueba"
+    tar -xzf "$VENDOR_TGZ" -C "$TMP/vendor-prueba" vendor || fallar "No pude extraer vendor.tar.gz en el directorio temporal."
+    local r1 r2 v
+    r1="$(cd "$TMP/vendor-prueba" && "$PHP" -d display_errors=1 -r 'require "vendor/autoload.php"; echo class_exists($argv[1]) ? "ok" : "falla";' 'Illuminate\Foundation\Application' 2>&1)" || true
+    [ "$r1" = "ok" ] || fallar "El vendor no carga con el PHP del servidor (Illuminate\\Foundation\\Application): $r1"
+    r2="$(cd "$TMP/vendor-prueba" && "$PHP" -d display_errors=1 -r 'require "vendor/autoload.php"; echo class_exists($argv[1]) ? "ok" : "falla";' "$PAQUETE_CLASE" 2>&1)" || true
+    [ "$r2" = "ok" ] || fallar "El vendor no trae la clase $PAQUETE_CLASE de $PAQUETE: $r2"
+    v="$(version_en_vendor "$TMP/vendor-prueba/vendor")"
+    [ "$v" = "$PAQUETE_VERSION" ] || fallar "$PAQUETE en el vendor es «$v» y se esperaba $PAQUETE_VERSION."
+    rm -rf "$TMP/vendor-prueba"
+    ok "Vendor del commit ${commit:0:7}: $(grep -c . "$TMP/vendor.lista") entradas · autoload.php y platform_check pasan en este PHP · $PAQUETE $v"
 }
 
 verificar_build() {
@@ -561,19 +580,25 @@ apagar_integraciones() {
 }
 
 instalar_dependencias() {
-    paso "4a · composer install --no-dev (incluye $PAQUETE desde GitHub)"
+    paso "4a · vendor.tar.gz → vendor.nuevo → vendor (sin composer: se compiló en local)"
+    local nuevo="$APP_DIR/vendor.nuevo" v
+    rm -rf "$nuevo"; mkdir "$nuevo"
+    tar -xzf "$VENDOR_TGZ" -C "$nuevo" --strip-components=1 vendor   # sin la carpeta «vendor/» del tar: queda directamente en vendor.nuevo
+    [ -f "$nuevo/autoload.php" ] && [ -f "$nuevo/rukoz/core-client/composer.json" ] || fallar "El vendor extraído está incompleto."
+
+    # Cambio de vendor: dos renombres dentro del mismo filesystem (con el sitio en mantenimiento no hay nadie leyendo). El viejo queda en el
+    # backup (también está en laravel.tar.gz): la vuelta atrás lo devuelve con un mv.
     VENDOR_TOCADO=1
-    rm -f "$APP_DIR"/bootstrap/cache/*.php   # que no queden providers de dev cacheados
-    local rc=0
-    (cd "$APP_DIR" && COMPOSER_MEMORY_LIMIT=-1 "$COMPOSER" install --no-dev --optimize-autoloader --no-interaction --no-progress) || rc=$?
-    borrar_token_composer   # apenas termina composer (bien o mal): el token no se queda en la cuenta
-    [ "$rc" = "0" ] || fallar "composer install terminó con código $rc."
-    [ -f "$APP_DIR/vendor/rukoz/core-client/composer.json" ] || fallar "composer terminó pero falta vendor/rukoz/core-client."
-    local v; v="$(cd "$APP_DIR" && "$COMPOSER" show "$PAQUETE" 2>/dev/null | awk '/^versions/{print $4}')"
-    v="${v#v}"
+    rm -f "$APP_DIR"/bootstrap/cache/*.php   # que no queden providers de dev cacheados del vendor viejo
+    mv "$APP_DIR/vendor" "$BACKUP/vendor.viejo"
+    mv "$nuevo" "$APP_DIR/vendor"
+    [ -f "$APP_DIR/vendor/autoload.php" ] || fallar "No quedó vendor/autoload.php después del cambio."
+
+    art package:discover
+    v="$(version_en_vendor "$APP_DIR/vendor")"
     [ "$v" = "$PAQUETE_VERSION" ] || fallar "$PAQUETE quedó en «$v» y se esperaba $PAQUETE_VERSION."
-    [ ! -d "$APP_DIR/vendor/phpunit" ] || fallar "vendor/ todavía trae dependencias de desarrollo."
-    ok "$PAQUETE $v instalado · sin dependencias de dev"
+    [ ! -d "$APP_DIR/vendor/phpunit" ] || fallar "vendor/ trae dependencias de desarrollo."
+    ok "vendor nuevo en su lugar · $PAQUETE $v · package:discover corrió · el vendor viejo está en $BACKUP/vendor.viejo"
     art --version
 }
 
@@ -681,7 +706,6 @@ verificar_tienda() {
 
     local salida; salida="$(art chisperio:integracion-estado 2>&1)" || { printf '%s\n' "$salida"; fallar "chisperio:integracion-estado falló."; }
     printf '%s\n' "$salida" | sed 's/^/    /'
-    art about --only=environment 2>/dev/null | grep -iE 'debug|environment|maintenance' | sed 's/^/    /' || true
     art schedule:list 2>&1 | sed 's/^/    /' || true
 
     local errores; errores="$(grep -c 'ERROR' "$APP_DIR/storage/logs/laravel.log" 2>/dev/null || true)"; errores="${errores:-0}"
@@ -728,9 +752,9 @@ resumen_final() {
     printf '\n%sFalta (manual):%s\n' "$C_AVISO" "$C_FIN"
     printf '  - Admin → Sucursales: 2 sucursales activas, WhatsApp correcto, 14 provincias en Buenos Aires y 10 en Córdoba; en el checkout, «Te atiende …» por provincia.\n'
     printf '  - Pedido de prueba completo (flujo viejo, sin Central) y cancelarlo después.\n'
-    printf '  - hPanel → Cron Jobs: * * * * * cd %s && %s artisan schedule:run >> /dev/null 2>&1   (confirmar la ruta del PHP 8.2+ del cron)\n' "$APP_DIR" "$PHP"
-    printf '  - Hecho en este deploy: APP_KEY rotada (los admins/vendedores tienen que volver a iniciar sesión), token de composer borrado de la cuenta, .env a 600%s.\n' "$([ "$CLAVE_DB_ESCRITA" = "1" ] && echo ', clave nueva de la base en el .env')"
-    printf '  - GitHub: REVOCAR el token que se cargó para el deploy (Settings → Developer settings → Personal access tokens).\n'
+    printf '  - CRON (antes de encender la integración): con proc_open deshabilitado, `artisan schedule:run` NO puede lanzar las tareas definidas con Schedule::command(…) (usa Process).\n'
+    printf '    Probalo desde hPanel → Cron Jobs con el PHP del cron; si falla igual, programá cada comando por separado (php artisan chisperio:cancelar-reservas-viejas, rukoz:…) en vez de schedule:run.\n'
+    printf '  - Hecho en este deploy: APP_KEY rotada (los admins/vendedores tienen que volver a iniciar sesión), vendor y build llegaron compilados desde tu máquina (el servidor no corrió composer), .env a 600%s.\n' "$([ "$CLAVE_DB_ESCRITA" = "1" ] && echo ', clave nueva de la base en el .env')"
     printf '  - Credenciales que quedan por rotar si no lo hiciste: contraseña de hPanel (+ 2FA), cuentas FTP, claves de correo, token de API de Hostinger%s.\n' "$([ "$CLAVE_DB_ESCRITA" = "1" ] || echo ', clave de la base (--nueva-clave-db)')"
     printf '  - NO cargar RUKOZ_API_KEY / RUKOZ_SECRET en el .env hasta haber terminado esa rotación (paso 5 de la guía).\n'
     printf '  - Dominio canónico: apex y www responden 200 los dos (sin redirección); definir cuál queda antes de cargar el webhook en el Central.\n'
@@ -744,7 +768,7 @@ main() {
             --ensayo) ENSAYO=1 ;;
             --sin-vuelta-atras) SIN_VUELTA_ATRAS=1 ;;
             --nueva-clave-db) CLAVE_DB_ACTIVA=1 ;;   # la clave se pide más abajo (read -s); acá solo se marca
-            -h|--ayuda) sed -n '2,35p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; TERMINADO=1; exit 0 ;;
+            -h|--ayuda) sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; TERMINADO=1; exit 0 ;;
             *) fallar "Opción desconocida: $a   (opciones: --ensayo, --sin-vuelta-atras, --nueva-clave-db, --ayuda)" ;;
         esac
     done
@@ -757,6 +781,7 @@ main() {
     SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
     SUBIDA="$(dirname "$SCRIPT")"
     BUILD_TGZ="$SUBIDA/build.tar.gz"
+    VENDOR_TGZ="$SUBIDA/vendor.tar.gz"
     TMP="$(mktemp -d)"
     JAR="$TMP/cookies"
     cd "$HOME"
@@ -774,8 +799,9 @@ main() {
     fi
 
     verificar_servidor
-    verificar_token
+    limpiar_restos_token
     verificar_build
+    verificar_vendor
     verificar_base
     verificar_flags
     medir_tienda
@@ -787,7 +813,6 @@ main() {
     fi
 
     confirmar
-    CONFIRMADO=1
     if [ "$CLAVE_DB_ACTIVA" = "1" ]; then
         poner_en_mantenimiento   # la tienda ya está sin base (clave cambiada en hPanel): mejor un 503 prolijo que errores 500 mientras corre el backup de archivos
         backup_archivos
@@ -808,7 +833,6 @@ main() {
     verificar_tienda
     subir_sitio
     proteger_env
-    borrar_token_composer -q   # red de seguridad: ya se borró tras composer; esto lo confirma
     resumen_final
     TERMINADO=1
     exit 0

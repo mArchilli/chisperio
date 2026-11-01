@@ -5,14 +5,17 @@
 .DESCRIPTION
     Corre desde cualquier carpeta. Pasos:
       1. El árbol de git tiene que estar limpio y HEAD == origin/main (hace `git fetch` antes).
-      2. `npm run build` y arma build.tar.gz con BUILD_COMMIT (el commit que se compiló).
-      3. Sube deploy/deploy-hosting.sh y build.tar.gz a ~/deploy-chisperio y compara los sha256 local vs. remoto.
+      2. `npm run build` y arma build.tar.gz con BUILD_COMMIT (el commit que se compiló). Después arma vendor.tar.gz: git archive de
+         HEAD en una carpeta temporal limpia, comprueba que el composer.lock sirve para PHP 8.2.35 y las extensiones del hosting
+         (sin tocar composer.json) y corre `composer install --no-dev --prefer-dist --no-scripts --optimize-autoloader` con el lock
+         tal cual. El hosting tiene proc_open deshabilitado: composer no corre allá y no se usa token de GitHub en el servidor.
+      3. Sube deploy/deploy-hosting.sh, build.tar.gz y vendor.tar.gz a ~/deploy-chisperio y compara los sha256 local vs. remoto.
       4. Ejecuta en el servidor (ssh -t) deploy-hosting.sh --ensayo, --nueva-clave-db o sin opciones.
-      5. Muestra un resumen. Si fue un deploy real, recuerda revocar el token de GitHub.
+      5. Muestra un resumen.
 
     Hace 3 conexiones SSH en total (subida, verificación + ubicación de archivos, ejecución): lejos del límite de 6 cada 30 s.
-    No maneja ningún secreto: el token de GitHub ya está cargado en el servidor y la clave nueva de la base la pide el script
-    del servidor (read -s) directamente en tu terminal; este script nunca la ve.
+    No maneja ningún secreto: la clave nueva de la base la pide el script del servidor (read -s) directamente en tu terminal;
+    este script nunca la ve. Necesita composer, npm, git y tar en el PATH, y acceso a rukoz/core-client desde tu composer (token o SSH).
 
     No hace commits ni push.
 
@@ -49,6 +52,11 @@ $rama     = 'main'
 $stage    = Join-Path $env:TEMP 'chisperio-deploy'
 $shLocal  = Join-Path $repo 'deploy\deploy-hosting.sh'
 $tgzLocal = Join-Path $stage 'build.tar.gz'
+$vendorLocal = Join-Path $stage 'vendor.tar.gz'
+# El hosting (Hostinger compartido): PHP de la CLI 8.2.35 con proc_open deshabilitado -> composer no corre allá y vendor/ se arma acá.
+# Extensiones del PHP del hosting (php -m, relevamiento del 2026-11-01), en minúsculas. Si el hosting cambia, actualizar esta lista.
+$phpServidor = '8.2.35'
+$extServidor = @('bcmath','bz2','calendar','core','ctype','curl','date','dom','exif','fileinfo','filter','ftp','gd','gettext','gmp','hash','iconv','igbinary','imagick','imap','intl','json','libxml','mbstring','msgpack','mysqli','mysqlnd','openssl','pcntl','pcre','pdo','pdo_mysql','pdo_sqlite','phar','posix','random','readline','reflection','session','shmop','simplexml','soap','sockets','spl','sqlite3','standard','sysvmsg','sysvsem','sysvshm','tidy','timezonedb','tokenizer','xml','xmlreader','xmlrpc','xmlwriter','xsl','zend opcache','zip','zlib')
 
 # --- Presentación ----------------------------------------------------------------------------------------------------------------------
 $resumen = New-Object System.Collections.Generic.List[string]
@@ -143,6 +151,57 @@ try {
             if ((git rev-parse HEAD).Trim() -ne $head) { Frenar 'HEAD cambió mientras se compilaba.' }
             $mb = [math]::Round((Get-Item $tgzLocal).Length / 1MB, 2)
             Ok "build.tar.gz del commit $($head.Substring(0,7)): $mb MB, $(($lista | Where-Object { $_ -like 'build/assets/*' }).Count) archivos en assets"
+
+            # 2b ----------------------------------------------------------------------------------------------------------------------
+            # El hosting tiene proc_open deshabilitado: composer no corre allá. vendor/ se arma ACÁ, desde un git archive de HEAD y con el
+            # composer.lock tal cual (sin update), y se sube como vendor.tar.gz junto con el build.
+            Paso '2b - vendor.tar.gz (composer install --no-dev, en local)'
+            if (-not (Get-Command composer -ErrorAction SilentlyContinue)) { Frenar "No encuentro 'composer' en el PATH." }
+            $vroot = Join-Path $env:TEMP 'chisperio-vendor'
+            if (Test-Path $vroot) { Remove-Item $vroot -Recurse -Force }
+            $vsrc = Join-Path $vroot 'src.tar'; $vapp = Join-Path $vroot 'app'; $vchk = Join-Path $vroot 'plataforma'
+            New-Item -ItemType Directory $vroot, $vapp, $vchk | Out-Null
+            Ejecutar-Nativo 'git archive' { git archive --format=tar -o $vsrc HEAD }
+            Ejecutar-Nativo 'tar (código de HEAD)' { tar -xf $vsrc -C $vapp }
+            $lockJson  = Get-Content (Join-Path $vapp 'composer.lock') -Raw | ConvertFrom-Json
+            $raizJson  = Get-Content (Join-Path $vapp 'composer.json') -Raw | ConvertFrom-Json
+
+            # Compatibilidad con el servidor: (1) extensiones que exige el lock vs. las del PHP del hosting; (2) versión PHP 8.2.35 con
+            # `composer check-platform-reqs --lock` en una carpeta aparte (composer.json mínimo con config.platform: no se toca el del repo).
+            $exigidas = New-Object System.Collections.Generic.HashSet[string]
+            $requires = @($raizJson.require)
+            foreach ($pkg in @($lockJson.packages)) { if ($pkg.PSObject.Properties['require']) { $requires += $pkg.require } }
+            foreach ($req in $requires) { foreach ($prop in $req.PSObject.Properties) { if ($prop.Name -like 'ext-*') { [void]$exigidas.Add($prop.Name.Substring(4).ToLower()) } } }
+            $faltan = @($exigidas | Where-Object { $extServidor -notcontains $_ })
+            if ($faltan.Count -gt 0) { Frenar "El composer.lock exige extensiones que el PHP del hosting no tiene: $($faltan -join ', '). (Lista del servidor: ver `$extServidor en publicar.ps1.)" }
+
+            $platform = [ordered]@{ php = $phpServidor }
+            foreach ($e in $extServidor) { $platform["ext-$e"] = $phpServidor }
+            $reqRaiz = [ordered]@{}
+            foreach ($prop in $raizJson.require.PSObject.Properties) { $reqRaiz[$prop.Name] = $prop.Value }
+            $cjMin = [ordered]@{ name = 'chisperio/plataforma'; require = $reqRaiz; config = [ordered]@{ platform = $platform } }
+            [System.IO.File]::WriteAllText((Join-Path $vchk 'composer.json'), ($cjMin | ConvertTo-Json -Depth 6))
+            Copy-Item (Join-Path $vapp 'composer.lock') (Join-Path $vchk 'composer.lock')
+            Ejecutar-Nativo "composer check-platform-reqs (PHP $phpServidor)" { composer check-platform-reqs --lock --no-dev --no-interaction --working-dir=$vchk }
+            Ok "composer.lock compatible con PHP $phpServidor y con las $($exigidas.Count) extensiones que exige ($(($exigidas | Sort-Object) -join ', '))"
+
+            Ejecutar-Nativo 'composer install' { composer install --no-dev --prefer-dist --no-interaction --no-scripts --optimize-autoloader --working-dir=$vapp }
+            foreach ($necesario in 'vendor\autoload.php', 'vendor\composer\platform_check.php', 'vendor\rukoz\core-client\composer.json') {
+                if (-not (Test-Path (Join-Path $vapp $necesario))) { Frenar "El vendor generado no trae $necesario." }
+            }
+            if (Test-Path (Join-Path $vapp 'vendor\phpunit')) { Frenar 'El vendor generado trae dependencias de desarrollo (phpunit).' }
+            $instalado = (Get-Content (Join-Path $vapp 'vendor\composer\installed.json') -Raw | ConvertFrom-Json).packages | Where-Object { $_.name -eq 'rukoz/core-client' }
+            if (-not $instalado) { Frenar 'rukoz/core-client no figura en vendor\composer\installed.json.' }
+            [System.IO.File]::WriteAllText((Join-Path $vapp 'BUILD_COMMIT'), $head)
+            Ejecutar-Nativo 'tar (vendor)' { tar -czf $vendorLocal -C $vapp BUILD_COMMIT vendor }
+            $vlista = @(tar -tzf $vendorLocal)
+            foreach ($necesario in 'BUILD_COMMIT', 'vendor/autoload.php', 'vendor/composer/installed.json', 'vendor/composer/platform_check.php', 'vendor/rukoz/core-client/composer.json') {
+                if ($vlista -notcontains $necesario) { Frenar "vendor.tar.gz quedó incompleto: falta $necesario." }
+            }
+            if ((git rev-parse HEAD).Trim() -ne $head) { Frenar 'HEAD cambió mientras se armaba el vendor.' }
+            $vmb = [math]::Round((Get-Item $vendorLocal).Length / 1MB, 2)
+            Ok "vendor.tar.gz del commit $($head.Substring(0,7)): $vmb MB, $($vlista.Count) entradas, rukoz/core-client $($instalado.version)"
+            Remove-Item $vroot -Recurse -Force -ErrorAction SilentlyContinue
     }
     finally { Pop-Location }
 
@@ -153,9 +212,9 @@ try {
     else {
         # 3 ---------------------------------------------------------------------------------------------------------------------------
         Paso '3 - Subida y verificación de hashes (2 conexiones SSH)'
-        # Un solo scp con los dos archivos (a la home); después UNA conexión mueve a ~/deploy-chisperio, da permisos y calcula los sha256.
-        Ejecutar-Nativo 'scp' { & $scp @sshOpts $shLocal $tgzLocal "${alias}:" }
-        $remotoCmd = 'mkdir -p ~/deploy-chisperio && mv -f ~/deploy-hosting.sh ~/build.tar.gz ~/deploy-chisperio/ && chmod 700 ~/deploy-chisperio ~/deploy-chisperio/deploy-hosting.sh && cd ~/deploy-chisperio && sha256sum deploy-hosting.sh build.tar.gz'
+        # Un solo scp con los tres archivos (a la home); después UNA conexión mueve a ~/deploy-chisperio, da permisos y calcula los sha256.
+        Ejecutar-Nativo 'scp' { & $scp @sshOpts $shLocal $tgzLocal $vendorLocal "${alias}:" }
+        $remotoCmd = 'mkdir -p ~/deploy-chisperio && mv -f ~/deploy-hosting.sh ~/build.tar.gz ~/vendor.tar.gz ~/deploy-chisperio/ && chmod 700 ~/deploy-chisperio ~/deploy-chisperio/deploy-hosting.sh && cd ~/deploy-chisperio && sha256sum deploy-hosting.sh build.tar.gz vendor.tar.gz'
         $salida = @(Nativo { & $ssh @sshOpts $alias $remotoCmd })
         if ($LASTEXITCODE -ne 0) { Frenar "No pude ubicar los archivos en el servidor (código $LASTEXITCODE)." }
 
@@ -164,8 +223,9 @@ try {
         $locales = @{
             'deploy-hosting.sh' = (Get-FileHash $shLocal -Algorithm SHA256).Hash.ToLower()
             'build.tar.gz'      = (Get-FileHash $tgzLocal -Algorithm SHA256).Hash.ToLower()
+            'vendor.tar.gz'     = (Get-FileHash $vendorLocal -Algorithm SHA256).Hash.ToLower()
         }
-        foreach ($nombre in 'deploy-hosting.sh', 'build.tar.gz') {
+        foreach ($nombre in 'deploy-hosting.sh', 'build.tar.gz', 'vendor.tar.gz') {
             if (-not $remotos.ContainsKey($nombre)) { Frenar "El servidor no devolvió el sha256 de $nombre." }
             if ($remotos[$nombre] -ne $locales[$nombre]) {
                 Frenar "El sha256 de $nombre NO coincide (local $($locales[$nombre].Substring(0,12))... / servidor $($remotos[$nombre].Substring(0,12))...). No corro nada: volvé a intentar."
@@ -220,7 +280,7 @@ else {
 }
 if ($script:enServidor -and -not $Ensayo) {
     Write-Host ''
-    Write-Host '  >> REVOCÁ AHORA el token de GitHub del deploy: GitHub -> Settings -> Developer settings -> Personal access tokens.' -ForegroundColor Yellow
-    Write-Host '     (Solo GitHub puede revocarlo. Si el servidor avisó "NO pude borrar el token de composer", borrá también ~/.config/composer/auth.json en el hosting.)' -ForegroundColor Yellow
+    Write-Host '  >> El servidor ya no usa token de GitHub. Si quedó activo alguno de los intentos anteriores, revocalo en GitHub:' -ForegroundColor Yellow
+    Write-Host '     Settings -> Developer settings -> Personal access tokens. (Si el servidor avisó que borró un auth.json, era un resto de esos intentos.)' -ForegroundColor Yellow
 }
 exit $codigo
