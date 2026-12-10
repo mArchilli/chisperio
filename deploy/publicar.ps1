@@ -36,7 +36,8 @@
 param(
     [switch]$Ensayo,
     [switch]$NuevaClaveDb,
-    [switch]$SoloLocal
+    [switch]$SoloLocal,
+    [switch]$Actualizacion   # deploy corriente sobre un servidor ya migrado: sin rotar APP_KEY ni tocar flags del .env (deploy-hosting.sh --actualizacion)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -99,9 +100,11 @@ elseif ($SoloLocal) { $modo = 'SOLO LOCAL (no se conecta al servidor)' }
 elseif ($NuevaClaveDb) { $modo = 'DEPLOY REAL con --nueva-clave-db' }
 $remotoArgs = ''
 if ($Ensayo) { $remotoArgs = ' --ensayo' } elseif ($NuevaClaveDb) { $remotoArgs = ' --nueva-clave-db' }
+if ($Actualizacion) { $remotoArgs += ' --actualizacion'; $modo += ' [actualización corriente]' }
 
 try {
     if ($Ensayo -and $NuevaClaveDb) { Frenar 'Elegí uno: -Ensayo (antes de cambiar la clave en hPanel) o -NuevaClaveDb (deploy real, justo después de cambiarla).' }
+    if ($Actualizacion -and $NuevaClaveDb) { Frenar '-Actualizacion no se combina con -NuevaClaveDb.' }
     Write-Host "*** publicar.ps1 - $modo ***" -ForegroundColor Cyan
 
     Paso '0 - Herramientas'

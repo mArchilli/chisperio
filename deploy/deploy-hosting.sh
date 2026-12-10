@@ -4,6 +4,8 @@
 #   bash ~/deploy-chisperio/deploy-hosting.sh            deploy real (pide confirmación; interactivo: usar `ssh -t`)
 #   bash ~/deploy-chisperio/deploy-hosting.sh --ensayo   solo verificaciones: NO toca nada
 #   --sin-vuelta-atras                                   si algo falla, deja el sitio en mantenimiento y NO vuelve atrás solo
+#   --actualizacion                                      deploy corriente sobre un servidor ya migrado: NO rota la APP_KEY, NO toca los flags de integración
+#                                                        del .env y acepta 0 o más migraciones pendientes (sin el conteo fijo del primer deploy)
 #   --nueva-clave-db                                     pide la NUEVA DB_PASSWORD (ya cambiada en hPanel), la escribe en el .env dentro
 #                                                        de la ventana de mantenimiento y verifica que la app conecta (si no, vuelta atrás)
 #
@@ -83,6 +85,7 @@ fallar() { printf '%s[ERROR]%s %s\n' "$C_ERROR" "$C_FIN" "$*" >&2; exit 1; }
 # --- Estado ------------------------------------------------------------------------------------------------------------------------
 ENSAYO=0
 SIN_VUELTA_ATRAS=0
+ACTUALIZACION=0        # 1 con --actualizacion: deploy corriente (ver cabecera)
 TERMINADO=0
 PASO_ACTUAL="inicio"
 PASO_T0=$SECONDS
@@ -473,7 +476,9 @@ verificar_flags() {
     for f in "${FLAGS_APAGADOS[@]}"; do
         v="$(leer_env "$f")"
         log "  $f = ${v:-(no está: apagado por defecto)}"
-        [ "$v" != "true" ] || aviso "$f está en true en el .env: el script lo va a APAGAR."
+        if [ "$v" = "true" ]; then
+            if [ "$ACTUALIZACION" = "1" ]; then log "  $f está en true: --actualizacion lo deja como está."; else aviso "$f está en true en el .env: el script lo va a APAGAR."; fi
+        fi
     done
 }
 
@@ -500,7 +505,11 @@ medir_tienda() {
 # --- Pasos que cambian cosas -------------------------------------------------------------------------------------------------------
 confirmar() {
     printf '\n  Se va a desplegar %s%s%s (%s) sobre el hosting; hoy corre %s.\n' "$C_AVISO" "${SHA_DESTINO:0:7}" "$C_FIN" "$RAMA" "${SHA_PREVIO:0:7}"
-    printf '  La tienda queda en mantenimiento durante el deploy (unos minutos). Todas las integraciones quedan APAGADAS.\n\n'
+    if [ "$ACTUALIZACION" = "1" ]; then
+        printf '  La tienda queda en mantenimiento durante el deploy (unos minutos). Modo --actualizacion: APP_KEY y flags del .env NO se tocan.\n\n'
+    else
+        printf '  La tienda queda en mantenimiento durante el deploy (unos minutos). Todas las integraciones quedan APAGADAS.\n\n'
+    fi
     local escrito
     read -rp "  Escribí DEPLOY para continuar: " escrito || fallar "No pude leer la confirmación."
     [ "$escrito" = "DEPLOY" ] || fallar "«$escrito» no es DEPLOY: no se hace nada."
@@ -567,8 +576,14 @@ actualizar_codigo() {
 }
 
 apagar_integraciones() {
-    paso "3b · .env: todas las integraciones APAGADAS"
     local f
+    if [ "$ACTUALIZACION" = "1" ]; then
+        paso "3b · .env: sin cambios (--actualizacion)"
+        for f in "${FLAGS_APAGADOS[@]}"; do log "  $f = $(leer_env "$f")"; done
+        ok ".env intacto: flags de integración y APP_KEY como estaban"
+        return 0
+    fi
+    paso "3b · .env: todas las integraciones APAGADAS"
     for f in "${FLAGS_APAGADOS[@]}"; do poner_env "$f" false; done
     grep -qE '^PEDIDOS_CANCELAR_DIAS=' "$ENV_APP" || poner_env PEDIDOS_CANCELAR_DIAS 3
     for f in "${FLAGS_APAGADOS[@]}"; do [ "$(leer_env "$f")" = "false" ] || fallar "$f no quedó en false en el .env."; done
@@ -603,6 +618,7 @@ instalar_dependencias() {
 }
 
 rotar_app_key() {
+    if [ "$ACTUALIZACION" = "1" ]; then paso "4b · APP_KEY: no se rota (--actualizacion)"; ok "Sesiones y APP_KEY intactas"; return 0; fi
     paso "4b · APP_KEY nueva (se cierran todas las sesiones)"
     local vieja nueva
     vieja="$(leer_env APP_KEY)"
@@ -637,6 +653,15 @@ migrar() {
     local lista n m
     lista="$(pendientes)"; n="$(printf '%s\n' "$lista" | grep -c . || true)"
     log "  Pendientes ($n):"; printf '%s\n' "$lista" | sed 's/^/    /'
+    if [ "$ACTUALIZACION" = "1" ]; then
+        if [ "$n" != "0" ]; then
+            BASE_TOCADA=1
+            art migrate --force
+            [ -z "$(pendientes)" ] || fallar "Quedaron migraciones pendientes después de migrar."
+        fi
+        ok "$n migraciones aplicadas · $(sql 'select count(*) from sucursales') sucursales"
+        return 0
+    fi
     for m in "${MIGRACIONES_WEB[@]}"; do printf '%s\n' "$lista" | grep -x "$m" >/dev/null || fallar "Falta entre las pendientes la migración esperada: $m"; done
     [ "$n" = "$PENDIENTES_ESPERADAS" ] || fallar "Hay $n migraciones pendientes y se esperaban $PENDIENTES_ESPERADAS (6 de la web + 7 del paquete)."
     BASE_TOCADA=1
@@ -700,9 +725,13 @@ verificar_tienda() {
     ok "/build/$asset  →  200"
 
     # Con la integración apagada la ruta del webhook NO existe (404 de la web, nunca 301/403/5xx).
-    cod="$(curl -sS -o /dev/null -m 30 -w '%{http_code}' -b "$JAR" -X POST -H 'Content-Type: application/json' -d '{}' "$URL_BASE/rukoz/webhook" 2>/dev/null || true)"
-    [ "$cod" = "404" ] || fallar "POST /rukoz/webhook responde $cod con la integración apagada; se esperaba 404."
-    ok "POST /rukoz/webhook  →  404 (integración apagada)"
+    if [ "$(leer_env RUKOZ_INTEGRACION)" != "true" ]; then
+        cod="$(curl -sS -o /dev/null -m 30 -w '%{http_code}' -b "$JAR" -X POST -H 'Content-Type: application/json' -d '{}' "$URL_BASE/rukoz/webhook" 2>/dev/null || true)"
+        [ "$cod" = "404" ] || fallar "POST /rukoz/webhook responde $cod con la integración apagada; se esperaba 404."
+        ok "POST /rukoz/webhook  →  404 (integración apagada)"
+    else
+        log "  RUKOZ_INTEGRACION=true: no se comprueba el 404 del webhook."
+    fi
 
     local salida; salida="$(art chisperio:integracion-estado 2>&1)" || { printf '%s\n' "$salida"; fallar "chisperio:integracion-estado falló."; }
     printf '%s\n' "$salida" | sed 's/^/    /'
@@ -717,7 +746,7 @@ subir_sitio() {
     paso "7 · Sitio arriba y comprobación pública"
     art up
     local r nuevo
-    for r in / /tienda /carrito /checkout; do
+    for r in / /tienda /carrito /checkout "${RUTAS_NUEVAS[@]}"; do
         nuevo="$(sondear "$r")"
         [ "${nuevo%%|*}" = "200" ] || fallar "$r responde «$nuevo» al público después de subir el sitio."
         ok "$r  →  $nuevo"
@@ -749,6 +778,10 @@ resumen_final() {
         return 0
     fi
     printf '\n  Desplegado: %s (antes: %s) · Backup (conservar hasta dar por bueno el deploy): %s\n' "${SHA_DESTINO:0:7}" "${SHA_PREVIO:0:7}" "$BACKUP"
+    if [ "$ACTUALIZACION" = "1" ]; then
+        printf '\n  Actualización corriente: APP_KEY y .env sin cambios. Revisá a mano las rutas nuevas (%s) y dá por bueno el backup cuando quieras.\n' "${RUTAS_NUEVAS[*]}"
+        return 0
+    fi
     printf '\n%sFalta (manual):%s\n' "$C_AVISO" "$C_FIN"
     printf '  - Admin → Sucursales: 2 sucursales activas, WhatsApp correcto, 14 provincias en Buenos Aires y 10 en Córdoba; en el checkout, «Te atiende …» por provincia.\n'
     printf '  - Pedido de prueba completo (flujo viejo, sin Central) y cancelarlo después.\n'
@@ -767,9 +800,10 @@ main() {
         case "$a" in
             --ensayo) ENSAYO=1 ;;
             --sin-vuelta-atras) SIN_VUELTA_ATRAS=1 ;;
+            --actualizacion) ACTUALIZACION=1; RUTAS_NUEVAS=(/pirotecnia) ;;   # /carrito y /checkout ya existen; la ruta nueva de este deploy es /pirotecnia
             --nueva-clave-db) CLAVE_DB_ACTIVA=1 ;;   # la clave se pide más abajo (read -s); acá solo se marca
             -h|--ayuda) sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; TERMINADO=1; exit 0 ;;
-            *) fallar "Opción desconocida: $a   (opciones: --ensayo, --sin-vuelta-atras, --nueva-clave-db, --ayuda)" ;;
+            *) fallar "Opción desconocida: $a   (opciones: --ensayo, --actualizacion, --sin-vuelta-atras, --nueva-clave-db, --ayuda)" ;;
         esac
     done
 
