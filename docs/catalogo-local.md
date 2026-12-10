@@ -43,3 +43,22 @@ Los snapshots y respaldos permanecen en almacenamiento privado e ignorado por Gi
 Para volver atrás, detené el servidor local y restaurá el archivo de respaldo
 sobre `database/database.sqlite`. No uses `migrate:fresh` ni `db:seed` para
 actualizar este catálogo: borrarían datos o volverían a cargar ejemplos.
+
+## Pirotecnia y fuegos artificiales
+
+La ruta `/pirotecnia` usa las fichas, precios y carrito del catálogo general,
+con un listado limitado a las categorías `Fuegos Artificiales`, `Pirotecnia`
+o `Pirotecnia y fuegos artificiales` (sin depender de sus IDs). La búsqueda,
+los filtros, el orden y el regreso desde una ficha conservan esa sección.
+Los productos agotados siguen visibles allí con su estado de stock.
+
+La portada muestra una selección de temporada inmediatamente arriba de
+“¿Qué tipo de efecto estás buscando?”, después del banner y la franja de confianza.
+Reutiliza las tarjetas de destacados
+y muestra los productos de pirotecnia activos con stock, ordenados por precio.
+El acceso también está en el menú, el pie y la categoría de fuegos artificiales.
+
+Actualización local del 10/12/2026: 36 productos públicos (18 incorporaciones),
+incluidos 17 de fuegos artificiales, y 106 archivos de fotos y videos.
+Se verificaron los 50 cálculos de precios del snapshot contra el servidor local.
+El snapshot y los respaldos están en `storage/app/private`, fuera de Git.

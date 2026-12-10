@@ -11,7 +11,7 @@ import FAQSection from '@/Components/Landing/FAQSection';
 import LocationSection from '@/Components/Landing/LocationSection';
 import LandingFooter from '@/Components/Landing/LandingFooter';
 
-export default function Welcome({ canLogin, productosDestacados = [], categorias = [], resenas = [] }) {
+export default function Welcome({ canLogin, productosDestacados = [], productosPirotecnia = [], categorias = [], resenas = [] }) {
     return (
         <div className="bg-[#fcf9f8] min-h-screen text-[#1c1b1b] antialiased">
             <Head title="Chispas frías, fuegos artificiales y efectos para eventos" />
@@ -19,6 +19,7 @@ export default function Welcome({ canLogin, productosDestacados = [], categorias
             <main>
                 <HeroSection categorias={categorias} />
                 <TrustBanner />
+                <OutstandingProducts productos={productosPirotecnia} seccion="pirotecnia" />
                 <CategoriesSection categorias={categorias} />
                 <OutstandingProducts productos={productosDestacados} />
                 <SocialSection />

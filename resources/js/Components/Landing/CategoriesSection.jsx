@@ -99,7 +99,7 @@ export default function CategoriesSection({ categorias = [] }) {
                             return (
                                 <Link
                                     key={key}
-                                    href={catalogHref(category.id)}
+                                    href={key === 'fuegos-artificiales' ? route('pirotecnia.index') : catalogHref(category.id)}
                                     onClick={() => setActiveCategoryId(category.id)}
                                     aria-current={isActive ? 'page' : undefined}
                                     className={`group flex w-full flex-col rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-4 ${

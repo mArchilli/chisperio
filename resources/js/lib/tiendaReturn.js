@@ -11,9 +11,9 @@ export const cardKey = (producto) => `${producto.tipo === 'combo' ? 'c' : 'p'}-$
 
 export const cardDomId = (key) => `card-${key}`;
 
-export function saveTiendaReturn(key, query) {
+export function saveTiendaReturn(key, query, catalogRoute = 'tienda.index') {
     try {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ key, query }));
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ key, query, catalogRoute }));
     } catch {}
 }
 
@@ -26,7 +26,8 @@ export function tiendaReturnHref(key) {
     try {
         const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null');
         if (saved?.key === key) {
-            return `${route('tienda.index', saved.query ?? {})}#${cardDomId(key)}`;
+            const catalogRoute = saved.catalogRoute === 'pirotecnia.index' ? 'pirotecnia.index' : 'tienda.index';
+            return `${route(catalogRoute, saved.query ?? {})}#${cardDomId(key)}`;
         }
     } catch {}
     return route('tienda.index');

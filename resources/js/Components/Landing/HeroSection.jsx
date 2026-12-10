@@ -5,19 +5,19 @@ const AUTOPLAY_DELAY = 7000;
 
 const SLIDES = [
     {
-        id: 'catalogo',
-        image: '/images/img-hero-efectos.png',
-        mobileImage: '/images/img-hero-efectos-mobile.png',
-        imageAlt: 'Bengalas, chispas frías y efectos visuales para eventos',
-        imagePosition: 'object-center md:object-left',
+        id: 'pirotecnia',
+        image: '/images/img-hero-efectos.webp',
+        mobileImage: '/images/img-hero-efectos-mobile.webp',
+        imageAlt: 'Fuegos artificiales y tortas de pirotecnia Chisperío para las fiestas',
+        imagePosition: 'object-center',
         layout: 'right',
         title: [
-            { text: 'CONOCÉ NUESTRO', color: 'text-[#1c1b1b]' },
-            { text: 'CATÁLOGO', color: 'text-[#6000ca]' },
-            { text: 'COMPLETO', color: 'text-[#6000ca]' },
+            { text: 'LAS FIESTAS', color: 'text-[#6000ca]' },
+            { text: 'YA ESTÁN', color: 'text-[#1c1b1b]' },
+            { text: 'POR LLEGAR', color: 'text-[#1c1b1b]' },
         ],
-        description: 'Contamos con chispas, equipamiento, detonadores, accesorios, fuegos artificiales y mucho más. Hacé clic en el botón y conocé nuestro catálogo completo.',
-        buttonLabel: 'Ir al catálogo',
+        description: 'En Chisperío ya trajimos fuegos artificiales y pirotecnia. ¡Hacenos tu pedido ahora, antes de que se agoten!',
+        buttonLabel: 'Ver fuegos artificiales',
         showLogo: false,
     },
     {
@@ -56,14 +56,19 @@ const SLIDES = [
 function SlideContent({ slide, index, isActive, catalogHref }) {
     const Heading = index === 0 ? 'h1' : 'h2';
     const isTopLayout = slide.layout === 'top';
+    const esPirotecnia = slide.id === 'pirotecnia';
 
-    const containerClassName = {
+    const containerClassName = esPirotecnia
+        ? 'absolute inset-x-0 top-0 flex justify-center px-6 pt-5 sm:pt-9 lg:inset-y-0 lg:left-[61%] lg:right-[5%] lg:items-center lg:px-0 lg:py-8'
+        : {
         left: 'absolute inset-x-0 top-0 flex w-full justify-center px-5 pb-16 pt-5 sm:px-8 sm:pt-6 md:bottom-0 md:left-0 md:right-auto md:w-1/2 md:items-center md:justify-start md:px-0 md:py-8 md:pl-16 md:pr-8 lg:pl-20 xl:pl-24',
         right: 'absolute inset-x-0 top-0 flex w-full justify-center px-5 pb-16 pt-5 sm:px-8 sm:pt-6 md:bottom-0 md:left-auto md:right-0 md:w-1/2 md:items-center md:justify-end md:px-0 md:py-8 md:pl-8 md:pr-20 lg:pr-28 xl:pr-36',
         top: 'absolute inset-x-0 top-0 flex w-full justify-center px-5 pb-16 pt-5 sm:px-8 sm:pt-6 md:px-16 md:pt-7 lg:pt-9',
     }[slide.layout];
 
-    const contentClassName = {
+    const contentClassName = esPirotecnia
+        ? 'flex w-full max-w-lg flex-col items-center text-center lg:max-w-none lg:items-start lg:text-left'
+        : {
         left: 'flex w-full max-w-3xl flex-col items-center text-center md:items-start md:text-left',
         right: 'flex w-full max-w-3xl flex-col items-center text-center md:items-end md:text-right',
         top: 'flex w-full max-w-6xl flex-col items-center text-center',
@@ -71,23 +76,25 @@ function SlideContent({ slide, index, isActive, catalogHref }) {
 
     const headingClassName = isTopLayout
         ? 'w-full text-[clamp(1.75rem,8.2vw,2.15rem)] font-black uppercase leading-[0.96] tracking-tight md:text-[clamp(2rem,4.2vw,4.75rem)]'
-        : slide.id === 'catalogo'
-            ? 'w-[calc(100%+2.5rem)] text-[clamp(2rem,9.5vw,3.2rem)] font-black uppercase leading-[0.95] tracking-tight sm:w-[calc(100%+4rem)] md:w-full md:text-[clamp(2.75rem,3.6vw,4.75rem)]'
+        : esPirotecnia
+            ? 'w-full text-[clamp(2.5rem,11.2vw,4rem)] font-black uppercase leading-[0.94] tracking-tight lg:text-[clamp(2.75rem,4.6vw,6rem)]'
             : slide.id === 'detonadores'
                 ? 'w-full text-[clamp(2rem,10vw,3.25rem)] font-black uppercase leading-[0.95] tracking-tight md:text-[clamp(2.3rem,4.6vw,6rem)]'
                 : 'w-full text-[clamp(2.1rem,11vw,2.9rem)] font-black uppercase leading-[0.95] tracking-tight [text-wrap:balance] md:text-[clamp(3.25rem,4.2vw,5.5rem)]';
 
     const descriptionClassName = isTopLayout
         ? 'mt-4 w-full max-w-[22rem] text-[0.95rem] font-medium leading-relaxed text-[#3a3344] sm:max-w-4xl sm:text-base md:mt-4 md:text-base lg:text-lg'
-        : slide.id === 'catalogo'
-            ? 'mt-3 w-full max-w-[22rem] text-sm font-medium leading-relaxed text-[#3a3344] sm:text-[0.95rem] md:mt-6 md:max-w-[26rem] md:text-lg'
+        : esPirotecnia
+            ? 'mt-4 w-full max-w-[22rem] text-base font-medium leading-relaxed text-[#3a3344] lg:mt-5 lg:max-w-full lg:text-[clamp(0.875rem,1.3vw,1.125rem)]'
             : slide.id === 'detonadores'
                 ? 'mt-3 w-full max-w-[22rem] text-[0.95rem] font-medium leading-relaxed text-[#3a3344] sm:text-base md:mt-6 md:max-w-[26rem] md:text-xl'
                 : 'mt-4 w-full max-w-[22rem] text-[0.95rem] font-medium leading-relaxed text-[#3a3344] sm:max-w-xl sm:text-base md:mt-5 md:max-w-2xl md:text-base lg:text-lg';
 
-    const buttonClassName = isTopLayout
+    const buttonClassName = esPirotecnia
+        ? 'mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-[#6000ca] px-7 py-3.5 text-sm font-extrabold uppercase tracking-[0.06em] text-white shadow-lg shadow-[#6000ca]/20 transition-all hover:bg-[#4f00a8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-4 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 md:mt-6 md:px-8 md:py-4 lg:bg-[#128c4a] lg:shadow-[#128c4a]/20 lg:hover:bg-[#0f753e] lg:focus-visible:ring-[#128c4a]'
+        : isTopLayout
         ? 'mt-5 inline-flex items-center justify-center rounded-full bg-[#6000ca] px-9 py-4 text-sm font-bold uppercase tracking-[0.08em] text-white shadow-lg shadow-[#6000ca]/25 transition-all hover:bg-[#4f00a8] hover:shadow-xl active:scale-95 md:mt-5 md:px-10 md:py-4 md:text-base'
-        : slide.id === 'catalogo' || slide.id === 'detonadores'
+        : slide.id === 'detonadores'
             ? 'mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-[#6000ca] px-10 py-4 text-sm font-bold uppercase tracking-[0.08em] text-white shadow-lg shadow-[#6000ca]/25 transition-all hover:bg-[#4f00a8] hover:shadow-xl active:scale-95 md:mt-8 md:px-12 md:py-5 md:text-lg'
             : slide.id === 'pistolas'
                 ? 'mt-5 inline-flex items-center justify-center rounded-full bg-[#6000ca] px-10 py-4 text-sm font-bold uppercase tracking-[0.08em] text-white shadow-lg shadow-[#6000ca]/25 transition-all hover:bg-[#4f00a8] hover:shadow-xl active:scale-95 md:mt-8 md:px-12 md:py-5 md:text-lg'
@@ -100,14 +107,9 @@ function SlideContent({ slide, index, isActive, catalogHref }) {
                     {slide.title.map((line, lineIndex) => (
                         <span
                             key={line.text}
-                            className={`${lineIndex > 0 ? 'mt-1 ' : ''}block ${slide.id === 'catalogo' ? 'md:flex md:justify-end' : ''} ${line.color}`}
+                            className={`${lineIndex > 0 ? 'mt-1 ' : ''}block ${line.color}`}
                         >
-                            <span className={slide.id === 'catalogo'
-                                ? `inline-block origin-center whitespace-nowrap md:shrink-0 md:origin-right md:scale-x-100 ${lineIndex > 0 ? 'scale-x-100' : 'scale-x-[0.8]'}`
-                                : undefined}
-                            >
-                                {line.text}
-                            </span>
+                            {line.text}
                         </span>
                     ))}
                 </Heading>
@@ -160,7 +162,7 @@ export default function HeroSection({ categorias = [] }) {
             : { q: term })}#productos`;
     };
     const catalogHrefs = {
-        catalogo: route('tienda.index'),
+        pirotecnia: route('pirotecnia.index'),
         detonadores: filteredCatalogHref('detonador'),
         pistolas: filteredCatalogHref('pistola'),
     };
@@ -263,7 +265,7 @@ export default function HeroSection({ categorias = [] }) {
     return (
         <section
             id="inicio"
-            className="relative h-[calc(100svh-7rem)] w-full overflow-hidden border-b-2 border-[#6000ca] bg-[#f7f6fb] md:h-[calc(100vh-7.75rem)]"
+            className="relative h-[calc(100svh-7rem)] min-h-[640px] w-full overflow-hidden border-b-2 border-[#6000ca] bg-[#f7f6fb] md:h-[calc(100vh-7.75rem)] md:min-h-0"
             role="region"
             aria-roledescription="carrusel"
             aria-label="Promociones destacadas"
@@ -281,18 +283,18 @@ export default function HeroSection({ categorias = [] }) {
                 {SLIDES.map((slide, index) => (
                     <article
                         key={slide.id}
-                        className="relative h-full w-full min-w-0 shrink-0 basis-full snap-start snap-always overflow-hidden bg-[#f7f6fb]"
+                        className={`relative h-full w-full min-w-0 shrink-0 basis-full snap-start snap-always overflow-hidden ${slide.id === 'pirotecnia' ? 'bg-white' : 'bg-[#f7f6fb]'}`}
                         role="group"
                         aria-roledescription="diapositiva"
                         aria-label={`${index + 1} de ${SLIDES.length}`}
                         aria-hidden={activeSlide !== index}
                     >
                         <picture className="block h-full w-full">
-                            <source media="(max-width: 767px)" srcSet={slide.mobileImage} />
+                            <source media={slide.id === 'pirotecnia' ? '(max-width: 1023px)' : '(max-width: 767px)'} srcSet={slide.mobileImage} />
                             <img
                                 src={slide.image}
                                 alt={slide.imageAlt}
-                                className={`block h-full w-full object-cover ${slide.imagePosition}`}
+                                className={`block h-full w-full object-cover ${slide.id === 'pirotecnia' ? 'lg:object-contain' : ''} ${slide.imagePosition}`}
                                 loading={index === 0 ? 'eager' : 'lazy'}
                                 // React 18 no reconoce `fetchPriority` en camelCase (recién lo soporta
                                 // React 19); en minúscula pasa directo como atributo HTML.

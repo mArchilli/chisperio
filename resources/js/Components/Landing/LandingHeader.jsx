@@ -79,6 +79,13 @@ const NAV_LINKS = [
         active: (url) => url.startsWith('/tienda'),
     },
     {
+        id: 'pirotecnia',
+        label: 'Pirotecnia',
+        href: 'pirotecnia.index',
+        type: 'route',
+        active: (url) => url.startsWith('/pirotecnia'),
+    },
+    {
         id: 'contacto',
         label: 'Contacto',
         href: 'contacto.index',

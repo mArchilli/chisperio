@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
+import { Check, ChevronDown, ChevronLeft, Store, Truck } from 'lucide-react';
 import { useCart } from '@/Context/CartContext';
 import LandingHeader from '@/Components/Landing/LandingHeader';
 import LandingFooter from '@/Components/Landing/LandingFooter';
 import BarraEnvioGratis from '@/Components/BarraEnvioGratis';
 import CodigoDescuentoBlock from '@/Components/CodigoDescuentoBlock';
 import InfoCuotas from '@/Components/InfoCuotas';
-import BarraCtaMovil, { ESPACIO_BARRA_CTA_MOVIL } from '@/Components/BarraCtaMovil';
 import {
     buildOrderMessage,
     abrirWhatsApp,
@@ -33,39 +33,23 @@ const formatPrice = (price) =>
     }).format(price);
 
 const inputBase =
-    'h-[3.25rem] w-full rounded-2xl border bg-[#fcfbfd] px-4 text-base font-medium text-[#1c1b1b] placeholder:font-normal placeholder:text-[#b8afc0] transition-all focus:border-[#6000ca] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#6000ca]/10';
-
-function ArrowIcon({ className = 'h-4 w-4' }) {
-    return (
-        <svg
-            className={className}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2.25}
-            aria-hidden="true"
-        >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14m-5-5 5 5-5 5" />
-        </svg>
-    );
-}
+    'h-[3.25rem] w-full rounded-md border bg-white px-4 text-base text-[#1c1b1b] placeholder:text-[#737373] transition-colors focus:border-[#6000ca] focus:outline-none focus:ring-2 focus:ring-[#6000ca]/20';
 
 // `htmlFor` ata la etiqueta a su campo (id): hace falta para el autocompletado del navegador y para los lectores de pantalla.
 function FormField({ label, htmlFor, required, error, help, children }) {
     return (
-        <div data-field-error={error ? 'true' : undefined}>
-            <label htmlFor={htmlFor} className="mb-2 block text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#4b4356]">
+        <div data-field-error={error ? 'true' : undefined} className="min-w-0 scroll-mt-40">
+            <label htmlFor={htmlFor} className="mb-2 block text-sm font-medium text-[#1c1b1b]">
                 {label}
-                {required && <span className="ml-1 text-[#FF00D4]">*</span>}
+                {required && <span className="ml-1 text-[#737373]" aria-hidden="true">*</span>}
             </label>
             {children}
             {error ? (
-                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-[#ba1a1a]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#ba1a1a]" aria-hidden="true" />
+                <p id={`${htmlFor}-error`} className="mt-2 text-sm text-[#ba1a1a]">
                     {error}
                 </p>
             ) : (
-                help && <p className="mt-1.5 text-xs font-medium text-[#81788a]">{help}</p>
+                help && <p id={`${htmlFor}-help`} className="mt-2 text-xs leading-relaxed text-[#737373]">{help}</p>
             )}
         </div>
     );
@@ -75,6 +59,47 @@ const TIPO_ENVIO = 'envio';
 const TIPO_RETIRO = 'retiro';
 
 /* ─── Resumen lateral ──────────────────────────────────────────────────────── */
+function DeliveryOption({ name, value, checked, onChange, icon: Icon, title, detail, invalid, describedBy }) {
+    return (
+        <label className={`relative flex min-h-[4.5rem] cursor-pointer items-center gap-3 rounded-lg border px-4 py-4 transition-colors sm:gap-4 ${checked ? 'border-[#6000ca] bg-[#6000ca]/[0.03] ring-1 ring-[#6000ca]' : invalid ? 'border-[#ba1a1a] bg-red-50/30' : 'border-black/15 bg-white hover:border-[#6000ca]/50'}`}>
+            <input
+                type="radio"
+                name={name}
+                value={value}
+                checked={checked}
+                onChange={onChange}
+                required
+                aria-invalid={Boolean(invalid)}
+                aria-describedby={describedBy}
+                className="h-5 w-5 shrink-0 cursor-pointer border-black/35 text-[#6000ca] focus:ring-[#6000ca] focus:ring-offset-2"
+            />
+            {Icon && <Icon className={`h-6 w-6 shrink-0 ${checked ? 'text-[#6000ca]' : 'text-[#737373]'}`} strokeWidth={1.5} aria-hidden="true" />}
+            <span className="min-w-0">
+                <span className="block text-sm font-medium leading-snug sm:text-base">{title}</span>
+                {detail && <span className="mt-1 block text-xs leading-relaxed text-[#737373]">{detail}</span>}
+            </span>
+        </label>
+    );
+}
+
+function CheckoutSubmitButton({ disabled, isSubmitting, mobile = false }) {
+    return (
+        <button
+            type="submit"
+            form="form-checkout"
+            disabled={disabled}
+            aria-busy={isSubmitting}
+            className="flex min-h-[3.25rem] w-full items-center justify-center gap-2 rounded-md bg-[#128c4a] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#0f753e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#128c4a] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[#e5e5e5] disabled:text-[#737373]"
+        >
+            <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z" />
+            </svg>
+            {isSubmitting ? 'Enviando pedido…' : mobile ? 'Enviar por WhatsApp' : 'Enviar pedido por WhatsApp'}
+        </button>
+    );
+}
+
+/* El resumen comparte cálculos y contenido con el carrito. Solo cambia su presentación. */
 function CheckoutSummary({
     items,
     subtotal,
@@ -90,119 +115,76 @@ function CheckoutSummary({
     codigoDescuentoError,
 }) {
     return (
-        <aside className="relative overflow-hidden rounded-[2rem] border border-black/[0.06] bg-white p-5 shadow-[0_24px_55px_-38px_rgba(28,27,27,0.55)] sm:p-6 lg:p-7">
-            <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full border-[36px] border-[#6000ca]/[0.035]" />
-            <p className="relative mb-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#6000ca]">
-                Tu compra
-            </p>
-            <h2 className="relative mb-6 text-2xl font-black leading-tight tracking-tight text-[#1c1b1b] lg:text-[2rem]">
-                Resumen
-            </h2>
-
-            {/* OJO: el envío gratis se evalúa sobre el subtotal bruto, nunca sobre el
-                total con descuento — mismo criterio que Carrito.jsx. */}
-            <div className="relative mb-6">
-                <BarraEnvioGratis subtotal={subtotal} porCombo={envioGratisPorCombo} avisoCombo={hayComboConEnvioGratis} />
-            </div>
-
-            <div className="relative">
-                <CodigoDescuentoBlock
-                    codigoAplicado={codigoAplicado}
-                    descuentoInfo={descuentoInfo}
-                    montoDescuento={montoDescuento}
-                    validando={validandoCodigo}
-                    onAplicar={onAplicarCodigo}
-                    onQuitar={onQuitarCodigo}
-                />
-            </div>
-
-            <div className="relative mb-6 space-y-3">
-                {items.map((item) => (
-                    <div key={item.lineKey} className="flex items-center gap-3 rounded-[1.25rem] border border-black/[0.05] bg-[#fcfbfd] p-2.5">
-                        <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-2xl border border-black/[0.05] bg-white">
-                            {item.imagen ? (
-                                <img
-                                    src={`/${item.imagen}`}
-                                    alt={item.titulo}
-                                    className="h-full w-full object-contain p-2"
-                                />
-                            ) : (
-                                <div className="flex h-full w-full items-center justify-center">
-                                    <span className="flex h-9 w-9 select-none items-center justify-center rounded-full border border-[#6000ca]/10 bg-white/75 text-lg font-black text-[#6000ca]/20">
-                                        {item.titulo?.charAt(0).toUpperCase()}
-                                    </span>
-                                </div>
-                            )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                            <p className="line-clamp-2 text-xs font-extrabold leading-snug text-[#1c1b1b]">
-                                {item.titulo}
-                                {item.tipo === 'combo' && (
-                                    <span className="ml-1.5 inline-flex items-center rounded-full bg-[#6000ca]/10 px-1.5 py-0.5 align-middle text-[9px] font-extrabold uppercase tracking-wide text-[#6000ca]">
-                                        Combo
-                                    </span>
+        <div className="rounded-xl border border-black/10 bg-white">
+            <h2 className="border-b border-black/[0.08] px-5 py-5 text-lg font-semibold sm:px-6">Resumen de tu compra</h2>
+            <div className="px-5 sm:px-6">
+                <ul aria-label="Productos de tu pedido" className="max-h-72 divide-y divide-black/[0.06] overflow-y-auto overscroll-contain">
+                    {items.map((item) => (
+                        <li key={item.lineKey} className="flex items-start gap-3 py-4">
+                            <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md border border-black/[0.06] bg-white">
+                                {item.imagen ? (
+                                    <img src={`/${item.imagen}`} alt={item.titulo} className="h-full w-full object-contain p-1" />
+                                ) : (
+                                    <span className="text-xl font-semibold text-[#6000ca]/30" aria-hidden="true">{item.titulo?.charAt(0).toUpperCase()}</span>
                                 )}
-                            </p>
-                            {item.tipo === 'combo' && <ComboLineaDetalle item={item} compact envioGratisAplica={envioGratisPorCombo} className="mt-1" />}
-                            <p className="mt-1 text-[10px] font-medium text-[#81788a]">
-                                {item.cantidad} × {formatPrice(item.precioUnitario)}
-                            </p>
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <p className="text-sm leading-snug">
+                                    {item.titulo}
+                                    {item.tipo === 'combo' && <span className="ml-1.5 rounded bg-[#6000ca]/[0.08] px-1.5 py-0.5 text-[10px] font-medium text-[#6000ca]">Combo</span>}
+                                </p>
+                                {item.tipo === 'combo' && <ComboLineaDetalle item={item} compact envioGratisAplica={envioGratisPorCombo} className="mt-1" />}
+                                <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                                    <span className="text-xs text-[#737373]">{item.cantidad} × {formatPrice(item.precioUnitario)}</span>
+                                    <span className="text-sm font-medium tabular-nums">{formatPrice(item.subtotalItem)}</span>
+                                </div>
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+
+                {/* Se evalúa sobre el subtotal bruto, igual que en el carrito. */}
+                <div className="empty:hidden [&>div]:mb-5">
+                    <BarraEnvioGratis subtotal={subtotal} porCombo={envioGratisPorCombo} avisoCombo={hayComboConEnvioGratis} appearance="checkout" />
+                </div>
+                <div className="border-t border-black/[0.08] pt-5">
+                    <CodigoDescuentoBlock
+                        codigoAplicado={codigoAplicado}
+                        descuentoInfo={descuentoInfo}
+                        montoDescuento={montoDescuento}
+                        validando={validandoCodigo}
+                        onAplicar={onAplicarCodigo}
+                        onQuitar={onQuitarCodigo}
+                        appearance="checkout"
+                    />
+                </div>
+                {codigoDescuentoError && <p role="alert" className="mb-4 rounded-md bg-red-50 p-3 text-sm text-[#ba1a1a]">{codigoDescuentoError}</p>}
+
+                <dl className="space-y-3 pb-5 text-sm">
+                    <div className="flex items-baseline justify-between gap-3">
+                        <dt>Subtotal</dt><dd className="tabular-nums">{formatPrice(subtotal)}</dd>
+                    </div>
+                    {codigoAplicado && (
+                        <div className="flex items-baseline justify-between gap-3 text-[#008744]">
+                            <dt className="min-w-0 break-words">Descuento ({codigoAplicado})</dt>
+                            <dd className="shrink-0 tabular-nums">-{formatPrice(montoDescuento)}</dd>
                         </div>
-                        <span className="flex-shrink-0 text-xs font-black text-[#6000ca]">
-                            {formatPrice(item.subtotalItem)}
-                        </span>
+                    )}
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-black/[0.08] pt-5">
+                        <dt className="text-lg font-semibold">Total</dt>
+                        <dd className="text-2xl font-semibold tracking-tight tabular-nums">{formatPrice(totalConDescuento)}</dd>
                     </div>
-                ))}
+                </dl>
+                <InfoCuotas total={totalConDescuento} compacto className="pb-4" />
+                <Link href={route('carrito.index')} className="flex min-h-12 items-center justify-center gap-1 border-t border-black/[0.08] py-3 text-sm text-[#6000ca] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca]">
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Volver al carrito
+                </Link>
             </div>
-
-            <div className="relative mb-5 space-y-2 text-sm">
-                <div className="flex items-center justify-between gap-4">
-                    <span className="font-medium text-[#81788a]">Subtotal</span>
-                    <span className="font-extrabold text-[#1c1b1b]">{formatPrice(subtotal)}</span>
-                </div>
-                {codigoAplicado && (
-                    <div className="flex items-center justify-between gap-4">
-                        <span className="font-medium text-[#81788a]">
-                            Descuento <span className="text-[#4b4356]">({codigoAplicado})</span>
-                        </span>
-                        <span className="font-extrabold text-[#1c8a4c]">-{formatPrice(montoDescuento)}</span>
-                    </div>
-                )}
-            </div>
-
-            {codigoDescuentoError && (
-                <div role="alert" className="relative mb-5 rounded-[1.25rem] border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-[#ba1a1a]">
-                    {codigoDescuentoError}
-                </div>
-            )}
-
-            <div className="relative mb-5 rounded-[1.5rem] border border-[#6000ca]/10 bg-[#f7f4fa] p-5">
-                <div className="flex items-end justify-between gap-4">
-                    <div>
-                        <p className="mb-1 text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#4b4356]">Total</p>
-                    </div>
-                    <span className="text-[clamp(1.8rem,7vw,2.35rem)] font-black leading-none tracking-[-0.04em] text-[#6000ca]">
-                        {formatPrice(totalConDescuento)}
-                    </span>
-                </div>
-                <InfoCuotas total={totalConDescuento} className="mt-3 border-t border-[#6000ca]/10 pt-3" />
-            </div>
-
-            <Link
-                href={route('carrito.index')}
-                className="relative flex w-full items-center justify-center gap-2 rounded-full border-2 border-[#6000ca] bg-white px-5 py-3 text-xs font-extrabold uppercase tracking-[0.07em] text-[#6000ca] transition-all hover:bg-[#6000ca] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 active:scale-[0.98]"
-            >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.25} aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 12H5m5 5-5-5 5-5" />
-                </svg>
-                Volver al carrito
-            </Link>
-        </aside>
+        </div>
     );
 }
 
 
-/* ─── Página principal ─────────────────────────────────────────────────────── */
 const ESTADO_INICIAL_ERRORES = {};
 
 export default function Checkout({ canLogin }) {
@@ -359,9 +341,18 @@ export default function Checkout({ canLogin }) {
         }
     }, [apiError, centralNoDisponible]);
 
+    // En celular el resumen está plegado: un error del cupón debe quedar a la vista.
+    useEffect(() => {
+        if (codigoDescuentoError) {
+            setResumenAbierto(true);
+            setTimeout(() => document.getElementById('resumen-del-pedido')?.scrollIntoView({ block: 'center' }), 0);
+        }
+    }, [codigoDescuentoError]);
+
     const irAlPrimerError = () => {
         const primero = document.querySelector('[data-field-error]');
-        primero?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        primero?.querySelector('input, select, textarea, button')?.focus({ preventScroll: true });
+        primero?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
     };
 
     const handleSubmit = async (e) => {
@@ -539,94 +530,138 @@ export default function Checkout({ canLogin }) {
     };
 
     const ic = (field) =>
-        `${inputBase} ${errors[field] ? 'border-[#ba1a1a] bg-red-50/40' : 'border-black/[0.08]'}`;
+        `${inputBase} ${errors[field] ? 'border-[#ba1a1a] bg-red-50/40' : 'border-black/25'}`;
+
+    const envioBloqueado = items.length === 0 || isSubmitting || hayItemsSinStock;
 
     return (
-        <div className="min-h-screen overflow-hidden bg-[#fcf9f8] text-[#1c1b1b] antialiased">
+        <div className="min-h-screen overflow-x-clip bg-[#f5f5f5] text-[#1c1b1b] antialiased">
             <Head title="Finalizar pedido" />
             <LandingHeader canLogin={canLogin} />
 
-            <main className="relative pb-10 md:pb-24">
-                <div className="pointer-events-none absolute -left-52 top-16 h-[30rem] w-[30rem] rounded-full bg-[#6000ca]/[0.035] blur-3xl" />
-                <div className="pointer-events-none absolute -right-40 top-[36rem] h-[26rem] w-[26rem] rounded-full bg-[#FF00D4]/[0.025] blur-3xl" />
+            <main className="mx-auto w-full max-w-[1200px] px-4 pb-10 pt-5 sm:px-6 lg:pb-16 lg:pt-7">
+                <nav aria-label="Progreso de compra" className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs sm:text-sm">
+                    <Link href={route('carrito.index')} className="flex min-h-8 items-center gap-1 text-[#6000ca] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca]">
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" /> 1. Carrito
+                    </Link>
+                    <span aria-hidden="true" className="text-black/25">/</span>
+                    <span aria-current="step" className="font-semibold text-[#6000ca]">2. Datos</span>
+                    <span aria-hidden="true" className="text-black/25">/</span>
+                    <span className="text-[#737373]">3. Confirmación</span>
+                </nav>
 
-                <div className="relative w-full px-3 pt-6 sm:px-4 md:pt-12">
-                <header className="mb-5 flex flex-col gap-4 md:mb-12 md:gap-6 lg:flex-row lg:items-end lg:justify-between">
-                    <div className="max-w-3xl">
-                        <p className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#6000ca] md:mb-3">
-                            Último paso
-                        </p>
-                        <h1 className="text-[clamp(2rem,9vw,5.25rem)] font-black uppercase leading-[0.92] tracking-[-0.055em] text-[#1c1b1b]">
-                            Finalizá tu <span className="text-[#6000ca]">pedido</span>
-                        </h1>
-                        <p className="mt-3 max-w-xl text-sm font-medium leading-relaxed text-[#4b4356] md:mt-4 md:text-base">
-                            Solo necesitamos unos datos para armar tu pedido. Lo coordinamos por WhatsApp.
-                        </p>
-                    </div>
-
-                    <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center lg:flex-col lg:items-end">
-                        <Link
-                            href={route('carrito.index')}
-                            className="hidden h-11 flex-shrink-0 items-center gap-2 rounded-full border border-[#6000ca]/15 bg-white px-4 text-[10px] font-extrabold uppercase tracking-[0.07em] text-[#6000ca] shadow-sm transition-all hover:border-[#6000ca] hover:bg-[#6000ca] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 active:scale-95 sm:inline-flex"
-                        >
-                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.25} aria-hidden="true">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M19 12H5m5 5-5-5 5-5" />
-                            </svg>
-                            Volver al carrito
-                        </Link>
-
-                        <nav aria-label="Progreso de compra" className="flex items-center rounded-full border border-black/[0.06] bg-white p-1.5 shadow-sm">
-                            <span className="px-3 text-[9px] font-extrabold uppercase tracking-[0.08em] text-[#6000ca]">
-                                1. Carrito
-                            </span>
-                            <span className="flex h-8 items-center rounded-full bg-[#6000ca] px-3 text-[9px] font-extrabold uppercase tracking-[0.08em] text-white">
-                                2. Datos
-                            </span>
-                            <span className="px-3 text-[9px] font-extrabold uppercase tracking-[0.08em] text-[#81788a]">
-                                3. Confirmación
-                            </span>
-                        </nav>
-                    </div>
+                <header className="mb-6 lg:mb-8">
+                    <p className="mb-1 text-xs text-[#737373]">Último paso</p>
+                    <h1 className="text-2xl font-semibold leading-tight tracking-tight lg:text-[28px]">Finalizá tu pedido</h1>
+                    <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#737373]">
+                        Solo necesitamos unos datos para armar tu pedido. Lo coordinamos por WhatsApp.
+                    </p>
                 </header>
 
-                <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 lg:gap-8 xl:gap-10">
+                <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8">
+                    {/* Un solo resumen: desplegable en celular y fijo al desplazarse en escritorio. */}
+                    <aside className="min-w-0 lg:order-2 lg:sticky lg:top-36" aria-label="Resumen del pedido">
+                        <button
+                            type="button"
+                            onClick={() => setResumenAbierto((abierto) => !abierto)}
+                            aria-expanded={resumenAbierto}
+                            aria-controls="resumen-del-pedido"
+                            className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg border border-black/10 bg-white px-4 py-3 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] lg:hidden"
+                        >
+                            <span className="flex items-center gap-1.5 text-[#6000ca]">
+                                {resumenAbierto ? 'Ocultar resumen' : 'Ver resumen'}
+                                <ChevronDown className={`h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none ${resumenAbierto ? 'rotate-180' : ''}`} aria-hidden="true" />
+                            </span>
+                            <span className="shrink-0 font-semibold tabular-nums">{formatPrice(totalConDescuento)}</span>
+                        </button>
+                        <div id="resumen-del-pedido" className={`${resumenAbierto ? 'mt-3 block' : 'hidden'} lg:mt-0 lg:block`}>
+                            <CheckoutSummary
+                                items={items}
+                                envioGratisPorCombo={envioGratisPorCombo}
+                                hayComboConEnvioGratis={hayComboConEnvioGratis}
+                                subtotal={subtotal}
+                                codigoAplicado={codigoAplicado}
+                                descuentoInfo={descuentoInfo}
+                                montoDescuento={montoDescuento}
+                                totalConDescuento={totalConDescuento}
+                                validandoCodigo={validandoCodigo}
+                                onAplicarCodigo={aplicarCodigoDescuento}
+                                onQuitarCodigo={quitarCodigoDescuento}
+                                codigoDescuentoError={codigoDescuentoError}
+                            />
+                        </div>
+                    </aside>
 
-                    {/* ── Formulario ── */}
-                    <div className="order-2 lg:order-1 lg:col-span-8">
-                        <form id="form-checkout" onSubmit={handleSubmit} noValidate aria-label="Datos para finalizar el pedido">
-                            <div className="rounded-[2rem] border border-black/[0.06] bg-white p-5 shadow-[0_24px_55px_-40px_rgba(28,27,27,0.5)] sm:p-6 md:p-8 lg:p-9">
-
-                                {/* Envío / Retiro */}
-                                <p id="tipo-entrega-titulo" className="mb-3 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#6000ca]">
-                                    ¿Cómo lo recibís?
-                                </p>
-                                <div role="radiogroup" aria-labelledby="tipo-entrega-titulo" className="mb-7 grid grid-cols-2 gap-3">
+                    <form id="form-checkout" onSubmit={handleSubmit} noValidate aria-label="Datos para finalizar el pedido" className="min-w-0 space-y-5 lg:order-1">
+                        <section aria-labelledby="tipo-entrega-titulo" className="rounded-xl border border-black/10 bg-white">
+                            <h2 id="tipo-entrega-titulo" className="border-b border-black/[0.08] px-5 py-5 text-lg font-semibold sm:px-6">¿Cómo lo recibís?</h2>
+                            <div className="space-y-5 p-5 sm:p-6">
+                                <div role="radiogroup" aria-labelledby="tipo-entrega-titulo" className="grid gap-3 sm:grid-cols-2">
                                     {[
-                                        { id: TIPO_ENVIO, titulo: 'Envío', detalle: 'A sucursal de correo' },
-                                        { id: TIPO_RETIRO, titulo: 'Retiro en oficina', detalle: oficinas.map((o) => o.nombre).join(' o ') },
-                                    ].map((opcion) => {
-                                        const activa = tipo === opcion.id;
-                                        return (
-                                            <button
-                                                key={opcion.id}
-                                                type="button"
-                                                role="radio"
-                                                aria-checked={activa}
-                                                onClick={() => elegirTipo(opcion.id)}
-                                                className={`flex min-h-[4rem] flex-col items-start justify-center gap-0.5 rounded-2xl border-2 px-4 py-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 ${
-                                                    activa
-                                                        ? 'border-[#6000ca] bg-[#6000ca]/[0.04]'
-                                                        : 'border-black/[0.08] bg-[#fcfbfd] hover:border-[#6000ca]/40'
-                                                }`}
-                                            >
-                                                <span className="text-sm font-black uppercase tracking-tight text-[#1c1b1b]">{opcion.titulo}</span>
-                                                <span className="text-xs font-medium text-[#81788a]">{opcion.detalle}</span>
-                                            </button>
-                                        );
-                                    })}
+                                        { id: TIPO_ENVIO, titulo: 'Envío', detalle: 'A sucursal de correo', icon: Truck },
+                                        { id: TIPO_RETIRO, titulo: 'Retiro en oficina', detalle: oficinas.map((o) => o.nombre).join(' o '), icon: Store },
+                                    ].map((opcion) => (
+                                        <DeliveryOption key={opcion.id} name="tipo_entrega" value={opcion.id} checked={tipo === opcion.id} onChange={() => elegirTipo(opcion.id)} icon={opcion.icon} title={opcion.titulo} detail={opcion.detalle} />
+                                    ))}
                                 </div>
 
-                                <div className="space-y-5">
+                                {!esRetiro ? (
+                                    <div>
+                                        <FormField label="Provincia" htmlFor="provincia" required error={errors.provincia}>
+                                            <select
+                                                id="provincia"
+                                                name="provincia"
+                                                autoComplete="address-level1"
+                                                required
+                                                value={form.provincia}
+                                                onChange={update('provincia')}
+                                                aria-invalid={Boolean(errors.provincia)}
+                                                aria-describedby={errors.provincia ? 'provincia-error' : 'provincia-ayuda'}
+                                                className={`${ic('provincia')} cursor-pointer pr-10`}
+                                            >
+                                                <option value="" disabled>Seleccioná tu provincia</option>
+                                                {PROVINCIAS.map((p) => <option key={p} value={p}>{p}</option>)}
+                                            </select>
+                                        </FormField>
+                                        <p id="provincia-ayuda" className="mt-2 text-xs leading-relaxed text-[#737373]" aria-live="polite">
+                                            {form.provincia ? <>Te atiende <span className="font-medium text-[#6000ca]">{getSucursal(sucursalId).nombre}</span></> : 'Elegí tu provincia y te decimos qué sucursal te atiende.'}
+                                        </p>
+                                        <p className="mt-4 border-t border-black/[0.06] pt-4 text-xs leading-relaxed text-[#737373]">Después te pedimos DNI y datos de entrega por el chat.</p>
+                                    </div>
+                                ) : (
+                                    <div data-field-error={errors.oficina ? 'true' : undefined} className="scroll-mt-40">
+                                        <p id="oficina-titulo" className="mb-2 text-sm font-medium">Oficina donde retirás<span className="ml-1 text-[#737373]" aria-hidden="true">*</span></p>
+                                        <div role="radiogroup" aria-labelledby="oficina-titulo" aria-required="true" className="grid gap-3 sm:grid-cols-2">
+                                            {oficinas.map((sucursal) => (
+                                                <DeliveryOption
+                                                    key={sucursal.id}
+                                                    name="oficina"
+                                                    value={sucursal.id}
+                                                    checked={sucursal.id === oficinaId}
+                                                    onChange={() => {
+                                                        setOficinaId(sucursal.id);
+                                                        if (errors.oficina) setErrors((prev) => ({ ...prev, oficina: undefined }));
+                                                    }}
+                                                    title={sucursal.nombre}
+                                                    invalid={errors.oficina}
+                                                    describedBy={errors.oficina ? 'oficina-error' : 'oficina-ayuda'}
+                                                />
+                                            ))}
+                                        </div>
+                                        {errors.oficina ? (
+                                            <p id="oficina-error" className="mt-2 text-sm text-[#ba1a1a]">{errors.oficina}</p>
+                                        ) : (
+                                            <p id="oficina-ayuda" className="mt-2 text-xs leading-relaxed text-[#737373]">Te escribimos por WhatsApp cuando esté listo para retirar.</p>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </section>
+
+                        <section aria-labelledby="datos-titulo" className="rounded-xl border border-black/10 bg-white">
+                            <h2 id="datos-titulo" className="border-b border-black/[0.08] px-5 py-5 text-lg font-semibold sm:px-6">Tus datos</h2>
+                            <div className="space-y-5 p-5 sm:p-6">
+                                <div className="grid gap-5 sm:grid-cols-2">
                                     <FormField label="Nombre y apellido" htmlFor="nombre" required error={errors.nombre} help="Como figura en tu DNI">
                                         <input
                                             id="nombre"
@@ -635,14 +670,15 @@ export default function Checkout({ canLogin }) {
                                             autoComplete="name"
                                             autoCapitalize="words"
                                             enterKeyHint="next"
+                                            required
                                             placeholder="Ana Pérez"
                                             value={form.nombre}
                                             onChange={update('nombre')}
                                             aria-invalid={Boolean(errors.nombre)}
+                                            aria-describedby={errors.nombre ? 'nombre-error' : 'nombre-help'}
                                             className={ic('nombre')}
                                         />
                                     </FormField>
-
                                     <FormField label="WhatsApp o teléfono" htmlFor="telefono" required error={errors.telefono} help="Con característica, sin 0 ni 15">
                                         <input
                                             id="telefono"
@@ -650,270 +686,82 @@ export default function Checkout({ canLogin }) {
                                             type="tel"
                                             inputMode="tel"
                                             autoComplete="tel"
-                                            enterKeyHint={esRetiro ? 'done' : 'next'}
+                                            enterKeyHint="done"
+                                            required
                                             placeholder="11 2345-6789"
                                             value={form.telefono}
                                             onChange={update('telefono')}
                                             aria-invalid={Boolean(errors.telefono)}
+                                            aria-describedby={errors.telefono ? 'telefono-error' : 'telefono-help'}
                                             className={ic('telefono')}
                                         />
                                     </FormField>
-
-                                    {!esRetiro && (
-                                        <div>
-                                            <FormField label="Provincia" htmlFor="provincia" required error={errors.provincia}>
-                                                <select
-                                                    id="provincia"
-                                                    name="provincia"
-                                                    autoComplete="address-level1"
-                                                    value={form.provincia}
-                                                    onChange={update('provincia')}
-                                                    aria-invalid={Boolean(errors.provincia)}
-                                                    className={`${ic('provincia')} cursor-pointer`}
-                                                >
-                                                    <option value="" disabled>
-                                                        Seleccioná tu provincia
-                                                    </option>
-                                                    {PROVINCIAS.map((p) => (
-                                                        <option key={p} value={p}>
-                                                            {p}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </FormField>
-
-                                            {/* Qué sucursal te atiende (define el WhatsApp y el punto): la asigna la provincia, no se elige */}
-                                            <div className="mt-3 text-sm font-medium text-[#4b4356]" aria-live="polite">
-                                                {form.provincia ? (
-                                                    <>
-                                                        Te atiende{' '}
-                                                        <span className="font-extrabold text-[#6000ca]">{getSucursal(sucursalId).nombre}</span>
-                                                    </>
-                                                ) : (
-                                                    <span className="text-[#81788a]">Elegí tu provincia y te decimos qué sucursal te atiende.</span>
-                                                )}
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {esRetiro && (
-                                        <div data-field-error={errors.oficina ? 'true' : undefined}>
-                                            <p id="oficina-titulo" className="mb-2 block text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#4b4356]">
-                                                Oficina donde retirás<span className="ml-1 text-[#FF00D4]">*</span>
-                                            </p>
-                                            <div role="radiogroup" aria-labelledby="oficina-titulo" className="grid grid-cols-2 gap-3">
-                                                {oficinas.map((sucursal) => {
-                                                    const activa = sucursal.id === oficinaId;
-                                                    return (
-                                                        <button
-                                                            key={sucursal.id}
-                                                            type="button"
-                                                            role="radio"
-                                                            aria-checked={activa}
-                                                            onClick={() => {
-                                                                setOficinaId(sucursal.id);
-                                                                if (errors.oficina) setErrors((prev) => ({ ...prev, oficina: undefined }));
-                                                            }}
-                                                            className={`min-h-[3.25rem] rounded-2xl border-2 px-4 py-3 text-left text-sm font-black uppercase tracking-tight transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 ${
-                                                                activa
-                                                                    ? 'border-[#6000ca] bg-[#6000ca]/[0.04]'
-                                                                    : errors.oficina
-                                                                        ? 'border-[#ba1a1a] bg-red-50/40'
-                                                                        : 'border-black/[0.08] bg-[#fcfbfd] hover:border-[#6000ca]/40'
-                                                            }`}
-                                                        >
-                                                            {sucursal.nombre}
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
-                                            {errors.oficina ? (
-                                                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-[#ba1a1a]">
-                                                    <span className="h-1.5 w-1.5 rounded-full bg-[#ba1a1a]" aria-hidden="true" />
-                                                    {errors.oficina}
-                                                </p>
-                                            ) : (
-                                                <p className="mt-1.5 text-xs font-medium text-[#81788a]">
-                                                    Te escribimos por WhatsApp cuando esté listo para retirar.
-                                                </p>
-                                            )}
-                                        </div>
-                                    )}
-
-                                    {/* Nota opcional, plegada */}
-                                    <div>
-                                        {notaAbierta || form.observaciones ? (
-                                            <FormField label="Nota (opcional)" htmlFor="observaciones">
-                                                <textarea
-                                                    id="observaciones"
-                                                    name="observaciones"
-                                                    placeholder="Horarios, color a elección, lo que quieras avisarnos…"
-                                                    value={form.observaciones}
-                                                    onChange={update('observaciones')}
-                                                    rows={3}
-                                                    className={`${inputBase} h-auto min-h-[6rem] resize-none border-black/[0.08] py-3.5`}
-                                                />
-                                            </FormField>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                onClick={() => setNotaAbierta(true)}
-                                                className="inline-flex min-h-[2.75rem] items-center gap-1.5 text-sm font-bold text-[#6000ca] underline underline-offset-2 hover:text-[#4f00a8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca]"
-                                            >
-                                                + Agregar una nota
-                                            </button>
-                                        )}
-                                    </div>
                                 </div>
 
+                                <div>
+                                    {notaAbierta || form.observaciones ? (
+                                        <FormField label="Nota (opcional)" htmlFor="observaciones">
+                                            <textarea
+                                                id="observaciones"
+                                                name="observaciones"
+                                                placeholder="Horarios, color a elección, lo que quieras avisarnos…"
+                                                value={form.observaciones}
+                                                onChange={update('observaciones')}
+                                                rows={3}
+                                                className={`${inputBase} h-auto min-h-[6rem] resize-y border-black/25 py-3`}
+                                            />
+                                        </FormField>
+                                    ) : (
+                                        <button type="button" onClick={() => setNotaAbierta(true)} className="inline-flex min-h-11 items-center text-sm text-[#6000ca] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca]">+ Agregar una nota</button>
+                                    )}
+                                </div>
                                 {guardado && (
-                                    <p className="mt-5 text-xs font-medium text-[#81788a]">
+                                    <p className="border-t border-black/[0.06] pt-4 text-xs leading-relaxed text-[#737373]">
                                         Recordamos tus datos en este dispositivo.{' '}
-                                        <button
-                                            type="button"
-                                            onClick={olvidarMisDatos}
-                                            className="font-bold text-[#6000ca] underline underline-offset-2 hover:text-[#4f00a8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca]"
-                                        >
-                                            No soy yo · borrar mis datos
-                                        </button>
+                                        <button type="button" onClick={olvidarMisDatos} className="inline-flex min-h-8 items-center font-medium text-[#6000ca] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca]">No soy yo · borrar mis datos</button>
                                     </p>
                                 )}
-
-                                <div className="mt-7">
-                                    {/* El Sistema Central no respondió: el pedido no se creó (11.3) */}
-                                    {centralNoDisponible && (
-                                        <div role="alert" data-checkout-alerta className="mb-4 rounded-[1.25rem] border border-amber-200 bg-amber-50 px-4 py-4 text-sm font-semibold text-amber-900">
-                                            <p>{centralNoDisponible.mensaje}</p>
-                                            <button
-                                                type="button"
-                                                onClick={() => abrirWhatsApp((destino ?? getSucursal(sucursalId)).numero, centralNoDisponible.whatsapp)}
-                                                className="mt-3 inline-flex h-11 items-center gap-2 rounded-full bg-[#25D366] px-5 text-xs font-extrabold uppercase tracking-[0.07em] text-white transition-all hover:bg-[#1ebe5b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] focus-visible:ring-offset-2 active:scale-95"
-                                            >
-                                                Escribinos por WhatsApp
-                                            </button>
-                                        </div>
-                                    )}
-
-                                    {/* Error de envío */}
-                                    {apiError && (
-                                        <div role="alert" data-checkout-alerta className="mb-4 rounded-[1.25rem] border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-[#ba1a1a]">
-                                            {Array.isArray(apiError) ? (
-                                                <ul className="list-disc space-y-1 pl-4">
-                                                    {apiError.map((mensaje, i) => (
-                                                        <li key={i}>{mensaje}</li>
-                                                    ))}
-                                                </ul>
-                                            ) : (
-                                                apiError
-                                            )}
-                                        </div>
-                                    )}
-
-                                    {/* Items sin stock: no dejamos ni intentar el envío (ver Carrito.jsx, mismo bloqueo) */}
-                                    {hayItemsSinStock && (
-                                        <p role="alert" className="mb-4 rounded-[1.25rem] border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-[#ba1a1a]">
-                                            Tenés productos sin stock en el carrito.{' '}
-                                            <Link href={route('carrito.index')} className="underline underline-offset-2">
-                                                Volvé al carrito
-                                            </Link>{' '}
-                                            para quitarlos y poder continuar.
-                                        </p>
-                                    )}
-
-                                    {/* Botón submit (en mobile lo reemplaza la barra fija del pie, que muestra el total) */}
-                                    <button
-                                        type="submit"
-                                        disabled={items.length === 0 || isSubmitting || hayItemsSinStock}
-                                        className="hidden h-14 w-full lg:flex items-center justify-center gap-3 rounded-full bg-[#6000ca] px-6 text-xs font-extrabold uppercase tracking-[0.07em] text-white shadow-[0_14px_28px_-14px_rgba(96,0,202,0.85)] transition-all hover:bg-[#4f00a8] hover:shadow-[0_18px_34px_-15px_rgba(96,0,202,0.95)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 motion-reduce:transform-none"
-                                    >
-                                        <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                            <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z" />
-                                        </svg>
-                                        {isSubmitting ? 'Enviando pedido…' : 'Enviar pedido por WhatsApp'}
-                                        {!isSubmitting && <ArrowIcon />}
-                                    </button>
-                                    {!esRetiro && (
-                                        <p className="mt-3 text-center text-xs font-medium leading-relaxed text-[#81788a]">
-                                            Después te pedimos DNI y datos de entrega por el chat.
-                                        </p>
-                                    )}
-                                    <Link
-                                        href={route('carrito.index')}
-                                        className="mt-2 flex min-h-[2.75rem] items-center justify-center text-sm font-bold text-[#6000ca] underline underline-offset-2 lg:hidden"
-                                    >
-                                        Volver al carrito
-                                    </Link>
-                                </div>
                             </div>
-                        </form>
-                    </div>
+                        </section>
 
-                    {/* ── Resumen (en mobile, plegado: cupón, forma de pago y detalle adentro) ── */}
-                    <div className="order-1 lg:order-2 lg:col-span-4">
-                        <div className="lg:sticky lg:top-28">
-                            <button
-                                type="button"
-                                onClick={() => setResumenAbierto((abierto) => !abierto)}
-                                aria-expanded={resumenAbierto}
-                                aria-controls="resumen-del-pedido"
-                                className="flex min-h-[3.25rem] w-full items-center justify-between gap-3 rounded-2xl border border-black/[0.06] bg-white px-4 text-left shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] lg:hidden"
-                            >
-                                <span className="text-sm font-extrabold text-[#6000ca]">
-                                    {resumenAbierto ? 'Ocultar resumen' : 'Ver resumen'} · {formatPrice(totalConDescuento)}
-                                </span>
-                                <svg
-                                    className={`h-4 w-4 text-[#6000ca] transition-transform ${resumenAbierto ? 'rotate-180' : ''}`}
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke="currentColor"
-                                    strokeWidth={2.25}
-                                    aria-hidden="true"
-                                >
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
-                                </svg>
-                            </button>
-                            <div id="resumen-del-pedido" className={`${resumenAbierto ? 'mt-4 block' : 'hidden'} lg:mt-0 lg:block`}>
-                                <CheckoutSummary
-                                    items={items}
-                                    envioGratisPorCombo={envioGratisPorCombo}
-                                    hayComboConEnvioGratis={hayComboConEnvioGratis}
-                                    subtotal={subtotal}
-                                    codigoAplicado={codigoAplicado}
-                                    descuentoInfo={descuentoInfo}
-                                    montoDescuento={montoDescuento}
-                                    totalConDescuento={totalConDescuento}
-                                    validandoCodigo={validandoCodigo}
-                                    onAplicarCodigo={aplicarCodigoDescuento}
-                                    onQuitarCodigo={quitarCodigoDescuento}
-                                    codigoDescuentoError={codigoDescuentoError}
-                                />
+                        {centralNoDisponible && (
+                            <div role="alert" data-checkout-alerta className="scroll-mt-40 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
+                                <p>{centralNoDisponible.mensaje}</p>
+                                <button type="button" onClick={() => abrirWhatsApp((destino ?? getSucursal(sucursalId)).numero, centralNoDisponible.whatsapp)} className="mt-3 inline-flex min-h-11 items-center rounded-md bg-[#6000ca] px-4 font-semibold text-white hover:bg-[#4f00a8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2">Escribinos por WhatsApp</button>
                             </div>
+                        )}
+                        {apiError && (
+                            <div role="alert" data-checkout-alerta className="scroll-mt-40 rounded-lg border border-red-200 bg-red-50 p-4 text-sm leading-relaxed text-[#ba1a1a]">
+                                {Array.isArray(apiError) ? <ul className="list-disc space-y-1 pl-4">{apiError.map((mensaje, i) => <li key={i}>{mensaje}</li>)}</ul> : apiError}
+                            </div>
+                        )}
+                        {hayItemsSinStock && (
+                            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm leading-relaxed text-[#ba1a1a]">
+                                Tenés productos sin stock en el carrito. <Link href={route('carrito.index')} className="underline">Volvé al carrito</Link> para quitarlos y poder continuar.
+                            </p>
+                        )}
+                        <div className="hidden lg:block">
+                            <CheckoutSubmitButton disabled={envioBloqueado} isSubmitting={isSubmitting} />
                         </div>
-                    </div>
-
-                </div>
+                        <Link href={route('carrito.index')} className="flex min-h-11 items-center justify-center gap-1 text-sm text-[#6000ca] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] lg:hidden">
+                            <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Volver al carrito
+                        </Link>
+                    </form>
                 </div>
             </main>
 
             <LandingFooter />
-
-            {ESPACIO_BARRA_CTA_MOVIL}
-            <BarraCtaMovil
-                total={totalConDescuento}
-                nota={hayItemsSinStock ? 'Tenés productos sin stock: volvé al carrito y sacalos para continuar.' : null}
-            >
-                <button
-                    type="submit"
-                    form="form-checkout"
-                    disabled={items.length === 0 || isSubmitting || hayItemsSinStock}
-                    className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#6000ca] px-3 text-xs font-extrabold uppercase tracking-[0.06em] text-white shadow-[0_14px_28px_-14px_rgba(96,0,202,0.85)] transition-all hover:bg-[#4f00a8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
-                >
-                    <svg className="h-4 w-4 flex-shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z" />
-                    </svg>
-                    {isSubmitting ? 'Enviando…' : 'Enviar por WhatsApp'}
-                </button>
-            </BarraCtaMovil>
+            <div className="h-[calc(10rem+env(safe-area-inset-bottom))] bg-[#1c1b1b] lg:hidden" aria-hidden="true" />
+            <div className="fixed inset-x-0 bottom-0 z-40 border-t border-black/10 bg-white px-4 pt-3 lg:hidden" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+                <div className="mx-auto max-w-xl">
+                    {hayItemsSinStock && <p className="mb-2 text-xs leading-snug text-[#ba1a1a]">Tenés productos sin stock: volvé al carrito y sacalos para continuar.</p>}
+                    <div className="mb-3 flex items-baseline justify-between gap-3">
+                        <span className="text-sm">Total</span>
+                        <span className="text-xl font-semibold tracking-tight tabular-nums">{formatPrice(totalConDescuento)}</span>
+                    </div>
+                    <CheckoutSubmitButton disabled={envioBloqueado} isSubmitting={isSubmitting} mobile />
+                </div>
+            </div>
         </div>
     );
 }

@@ -9,6 +9,7 @@ import { cantidadMaxima, sinStock, tieneStockBajo } from '@/lib/stock';
 import PillsCantidad from '@/Components/PillsCantidad';
 import Chip from '@/Components/FilterChip';
 import { GRADIENTE_PERSONALIZADO } from '@/Components/VarianteColorSwatches';
+import PirotecniaHero from '@/Components/PirotecniaHero';
 
 const formatPrice = (price) =>
     new Intl.NumberFormat('es-AR', {
@@ -346,6 +347,13 @@ const ORDENES = [
 ];
 const ORDEN_POR_DEFECTO = 'az';
 
+const subcategoriasOrdenadas = (categoria, esPirotecnia) => {
+    const subcategorias = categoria?.subcategorias ?? [];
+    return esPirotecnia
+        ? [...subcategorias].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }))
+        : subcategorias;
+};
+
 /** Saca de los params de navegación lo que es "sin valor" o el default (todos, vacío, orden A → Z). */
 const limpiarParams = (params) =>
     Object.fromEntries(
@@ -368,7 +376,7 @@ function SheetSection({ title, children }) {
  * Menú de filtros para mobile (bottom sheet). Trabaja con un borrador y recién
  * navega al tocar "Aplicar", así no se dispara una consulta por cada chip tocado.
  */
-function FiltersSheet({ open, onClose, categorias, tipos, initial, onApply }) {
+function FiltersSheet({ open, onClose, categorias, tipos, initial, onApply, esPirotecnia }) {
     const [draft, setDraft] = useState(initial);
 
     useEffect(() => {
@@ -390,7 +398,8 @@ function FiltersSheet({ open, onClose, categorias, tipos, initial, onApply }) {
 
     if (!open) return null;
 
-    const draftCat = categorias.find((category) => category.id === draft.categoria) ?? null;
+    const draftCat = categorias.find((category) => category.id === draft.categoria)
+        ?? (esPirotecnia && categorias.length === 1 ? categorias[0] : null);
     const isPristine =
         draft.filter === 'todos' && !draft.categoria && !draft.subcategoria && draft.orden === ORDEN_POR_DEFECTO;
 
@@ -440,7 +449,7 @@ function FiltersSheet({ open, onClose, categorias, tipos, initial, onApply }) {
                         ))}
                     </SheetSection>
 
-                    {categorias.length > 0 && (
+                    {categorias.length > 0 && !(esPirotecnia && categorias.length === 1) && (
                         <SheetSection title="Categoría">
                             {categorias.map((category) => (
                                 <Chip
@@ -461,8 +470,8 @@ function FiltersSheet({ open, onClose, categorias, tipos, initial, onApply }) {
                     )}
 
                     {draftCat?.subcategorias?.length > 0 && (
-                        <SheetSection title={`Subcategoría · ${draftCat.nombre}`}>
-                            {draftCat.subcategorias.map((subcategory) => (
+                        <SheetSection title={esPirotecnia ? 'Cantidad de tiros' : `Subcategoría · ${draftCat.nombre}`}>
+                            {subcategoriasOrdenadas(draftCat, esPirotecnia).map((subcategory) => (
                                 <Chip
                                     key={subcategory.id}
                                     sub
@@ -503,7 +512,9 @@ function FiltersSheet({ open, onClose, categorias, tipos, initial, onApply }) {
     );
 }
 
-export default function Tienda({ combos = [], productos, categorias, filters, disponibles, canLogin }) {
+export default function Tienda({ combos = [], productos, categorias, filters, disponibles, canLogin, seccion }) {
+    const esPirotecnia = seccion === 'pirotecnia';
+    const catalogRoute = esPirotecnia ? 'pirotecnia.index' : 'tienda.index';
     const [quantities, setQuantities] = useState({});
     const [toast, setToast] = useState(null);
     const { addToCart: addToCartContext, addComboToCart: addComboToCartContext } = useCart();
@@ -512,7 +523,8 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
     const activeCategoriaId = filters.categoria ? Number(filters.categoria) : null;
     const activeSubcategoriaId = filters.subcategoria ? Number(filters.subcategoria) : null;
     const activeOrden = filters.orden || ORDEN_POR_DEFECTO;
-    const activeCat = categorias.find((category) => category.id === activeCategoriaId) ?? null;
+    const activeCat = categorias.find((category) => category.id === activeCategoriaId)
+        ?? (esPirotecnia && categorias.length === 1 ? categorias[0] : null);
     const activeSubcat = activeCat?.subcategorias?.find((s) => s.id === activeSubcategoriaId) ?? null;
     const [searchTerm, setSearchTerm] = useState(filters.q || '');
     const [searching, setSearching] = useState(false);
@@ -525,7 +537,7 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
         { key: 'todos', label: 'Todos' },
         ...(disponibles?.destacados || activeFilter === 'destacados' ? [{ key: 'destacados', label: 'Destacados' }] : []),
         ...(disponibles?.ofertas || activeFilter === 'ofertas' ? [{ key: 'ofertas', label: 'Ofertas' }] : []),
-        { key: 'combos', label: 'Combos' },
+        ...(!esPirotecnia ? [{ key: 'combos', label: 'Combos' }] : []),
     ];
 
     const activeFiltersCount =
@@ -536,7 +548,7 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
 
     const appliedLabels = [
         activeFilter !== 'todos' ? tipos.find((t) => t.key === activeFilter)?.label : null,
-        activeCat?.nombre,
+        activeCategoriaId ? activeCat?.nombre : null,
         activeSubcat?.nombre,
         activeOrden !== ORDEN_POR_DEFECTO ? ORDENES.find((o) => o.key === activeOrden)?.label : null,
     ].filter(Boolean);
@@ -564,7 +576,7 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
 
     const navigate = (params) => {
         const clean = limpiarParams(params);
-        router.get(route('tienda.index'), clean, {
+        router.get(route(catalogRoute), clean, {
             preserveState: true,
             replace: true,
             preserveScroll: false,
@@ -645,7 +657,7 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
         saveTiendaReturn(card.dataset.cardKey, {
             ...currentQuery(),
             ...(tandas > 1 ? { paginas: tandas } : {}),
-        });
+        }, catalogRoute);
     };
 
     // Al volver desde una ficha la URL trae #card-<key>: una vez pintado el listado se
@@ -664,7 +676,7 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
         if (loadingMore || !hasMore) return;
         const params = currentQuery();
         params.page = Math.ceil(items.length / TIENDA_PAGE_SIZE) + 1;
-        router.get(route('tienda.index'), params, {
+        router.get(route(catalogRoute), params, {
             preserveState: true,
             preserveScroll: true,
             preserveUrl: true,
@@ -692,7 +704,7 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
             orden: activeOrden,
         };
         const clean = limpiarParams(params);
-        router.get(route('tienda.index'), clean, {
+        router.get(route(catalogRoute), clean, {
             preserveState: true,
             preserveScroll: true,
             replace: true,
@@ -745,10 +757,11 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
 
     return (
         <div className="min-h-screen bg-[#fcf9f8] text-[#1c1b1b] antialiased">
-            <Head title="Catálogo" />
+            <Head title={esPirotecnia ? 'Catálogo de fuegos artificiales' : 'Catálogo'} />
             <LandingHeader canLogin={canLogin} />
 
             <main className="w-full pb-6">
+                {esPirotecnia ? <PirotecniaHero /> : (
                 <section className="relative isolate overflow-hidden border-b border-[#6000ca]/10 bg-[#1c1b1b]">
                     {/* Banner de fondo: una imagen para mobile (vertical) y otra para desktop. El degradado
                         oscuro asegura que el título se lea sobre la foto, que es muy cargada. */}
@@ -779,6 +792,18 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
                         </div>
                     </div>
                 </section>
+                )}
+
+                <nav aria-label="Secciones del catálogo" className="flex flex-wrap gap-2 px-3 pt-5 sm:px-4">
+                    <Link href={route('tienda.index')} aria-current={!esPirotecnia ? 'page' : undefined}
+                        className={`rounded-full px-5 py-3 text-xs font-bold transition-colors ${!esPirotecnia ? 'bg-[#6000ca] text-white' : 'border border-[#6000ca]/20 bg-white text-[#6000ca] hover:bg-[#6000ca]/5'}`}>
+                        Catálogo completo
+                    </Link>
+                    <Link href={route('pirotecnia.index')} aria-current={esPirotecnia ? 'page' : undefined}
+                        className={`rounded-full px-5 py-3 text-xs font-bold transition-colors ${esPirotecnia ? 'bg-[#6000ca] text-white' : 'border border-[#6000ca]/20 bg-white text-[#6000ca] hover:bg-[#6000ca]/5'}`}>
+                        Pirotecnia y fuegos artificiales
+                    </Link>
+                </nav>
 
                 <section className="px-3 py-5 sm:px-4 md:py-6">
                     <div className="overflow-hidden rounded-[1.5rem] border border-black/[0.06] bg-white shadow-[0_14px_34px_-28px_rgba(28,27,27,0.45)]">
@@ -807,7 +832,7 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
                                     autoComplete="off"
                                     value={searchTerm}
                                     onChange={(event) => setSearchTerm(event.target.value)}
-                                    placeholder="Buscar productos…"
+                                    placeholder={esPirotecnia ? 'Buscar fuegos artificiales…' : 'Buscar productos…'}
                                     // text-base en mobile evita el zoom automático de iOS al enfocar el input.
                                     className="w-full rounded-full border border-black/[0.08] bg-[#fcf9f8] py-3 pl-11 pr-11 text-base font-medium text-[#1c1b1b] placeholder:text-[#81788a] transition-all focus:border-[#6000ca]/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#6000ca]/20 md:text-sm [&::-webkit-search-cancel-button]:appearance-none"
                                 />
@@ -893,11 +918,11 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
                                         </Chip>
                                     ))}
 
-                                    {categorias.length > 0 && (
+                                    {categorias.length > 0 && !(esPirotecnia && categorias.length === 1) && (
                                         <span className="mx-1 h-6 w-px flex-shrink-0 bg-black/10" aria-hidden="true" />
                                     )}
 
-                                    {categorias.map((category) => (
+                                    {(!(esPirotecnia && categorias.length === 1) ? categorias : []).map((category) => (
                                         <Chip
                                             key={category.id}
                                             active={activeCategoriaId === category.id}
@@ -926,13 +951,13 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
                         </div>
 
                         {activeCat?.subcategorias?.length > 0 && (
-                            <div className="hidden min-w-0 flex-row items-center gap-3 border-t border-black/[0.06] bg-[#fcf9f8] px-4 py-3 md:flex">
+                            <div className={`${esPirotecnia ? 'flex flex-col items-start md:flex-row md:items-center' : 'hidden flex-row items-center md:flex'} min-w-0 gap-3 border-t border-black/[0.06] bg-[#fcf9f8] px-4 py-3`}>
                                 <span className="flex-shrink-0 text-[9px] font-extrabold uppercase tracking-[0.12em] text-[#4b4356]">
-                                    {activeCat.nombre}
+                                    {esPirotecnia ? 'Cantidad de tiros' : activeCat.nombre}
                                 </span>
-                                <div className="min-w-0 flex-1 overflow-x-auto no-scrollbar">
+                                <div className="w-full min-w-0 flex-1 overflow-x-auto no-scrollbar">
                                     <div className="flex w-max min-w-full gap-2 md:flex-wrap">
-                                        {activeCat.subcategorias.map((subcategory) => (
+                                        {subcategoriasOrdenadas(activeCat, esPirotecnia).map((subcategory) => (
                                             <Chip
                                                 key={subcategory.id}
                                                 active={activeSubcategoriaId === subcategory.id}
@@ -1045,6 +1070,7 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
                 tipos={tipos}
                 initial={{ filter: activeFilter, categoria: activeCategoriaId, subcategoria: activeSubcategoriaId, orden: activeOrden }}
                 onApply={applySheetFilters}
+                esPirotecnia={esPirotecnia}
             />
 
             {toast && <CartToast message={toast} />}

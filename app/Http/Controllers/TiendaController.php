@@ -233,6 +233,17 @@ class TiendaController extends Controller
 
     public function index(Request $request)
     {
+        $esPirotecnia = $request->routeIs('pirotecnia.index');
+        $categorias = Categoria::with('subcategorias')
+            ->when($esPirotecnia, fn ($q) => $q->dePirotecnia())
+            ->get();
+        $categoriaIds = $esPirotecnia ? $categorias->modelKeys() : null;
+
+        // La sección conserva su alcance al buscar, filtrar o paginar por URL directa.
+        if ($esPirotecnia && $request->filter === 'combos') {
+            $request->merge(['filter' => null]);
+        }
+
         // Los combos tienen su propia pestaña/filtro ("Combos", paginada). Además, en la
         // vista general (sin filtros) se listan primero, en una sección aparte arriba de
         // los productos — ver combosDestacadosEnListado().
@@ -267,6 +278,10 @@ class TiendaController extends Controller
             $query->whereHas('categorias', fn ($q) =>
                 $q->where('categorias.id', $request->categoria)
             );
+        }
+
+        if ($esPirotecnia) {
+            $query->whereHas('categorias', fn ($q) => $q->whereIn('categorias.id', $categoriaIds));
         }
 
         if ($request->filled('subcategoria')) {
@@ -311,11 +326,12 @@ class TiendaController extends Controller
         );
 
         return Inertia::render('Tienda', [
-            'combos'     => $this->combosParaListado($request),
+            'seccion'    => $esPirotecnia ? 'pirotecnia' : null,
+            'combos'     => $esPirotecnia ? [] : $this->combosParaListado($request),
             'productos'  => $productos,
-            'categorias' => Categoria::with('subcategorias')->get(),
+            'categorias' => $categorias,
             'filters'    => $this->filtrosActivos($request),
-            'disponibles' => $this->filtrosDisponibles(),
+            'disponibles' => $this->filtrosDisponibles($categoriaIds),
             'canLogin'   => Route::has('login'),
         ]);
     }
@@ -424,11 +440,16 @@ class TiendaController extends Controller
      * Qué filtros especiales tienen al menos un producto, para que la vidriera oculte
      * "Destacados"/"Ofertas" cuando no hay nada que mostrar.
      */
-    private function filtrosDisponibles(): array
+    private function filtrosDisponibles(?array $categoriaIds = null): array
     {
+        $query = Producto::where('is_active', true)
+            ->when($categoriaIds !== null, fn ($q) =>
+                $q->whereHas('categorias', fn ($c) => $c->whereIn('categorias.id', $categoriaIds))
+            );
+
         return [
-            'destacados' => Producto::where('is_active', true)->where('is_featured', true)->exists(),
-            'ofertas' => Producto::where('is_active', true)
+            'destacados' => (clone $query)->where('is_featured', true)->exists(),
+            'ofertas' => (clone $query)
                 ->whereHas('ofertas', fn ($q) => $this->ofertaVigente($q))
                 ->exists(),
         ];

@@ -12,6 +12,7 @@ const FOOTER_LINKS = [
         links: [
             { label: 'Inicio', href: '/#inicio' },
             { label: 'Catálogo', routeName: 'tienda.index' },
+            { label: 'Pirotecnia y fuegos artificiales', routeName: 'pirotecnia.index' },
             { label: 'Categorías', href: '/#tienda' },
             { label: 'Productos destacados', routeName: 'tienda.index', params: { filter: 'destacados' }, hash: 'productos' },
         ],

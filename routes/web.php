@@ -28,6 +28,7 @@ use Inertia\Inertia;
 require __DIR__.'/legacy_redirects.php';
 
 Route::get('/tienda', [TiendaController::class, 'index'])->name('tienda.index');
+Route::get('/pirotecnia', [TiendaController::class, 'index'])->name('pirotecnia.index');
 Route::get('/tienda/combos/{combo}', [TiendaController::class, 'showCombo'])->name('combos.show');
 Route::get('/tienda/{producto}', [TiendaController::class, 'show'])->name('tienda.show');
 
@@ -74,6 +75,16 @@ Route::get('/', function () {
         ->get()
         ->each(fn ($producto) => $producto->setAttribute('tiene_variantes', $producto->variantes_activas_count > 0));
 
+    $productosPirotecnia = \App\Models\Producto::with(['imagenPrincipal', 'ofertaVigente', 'categorias', 'escalasPrecio'])
+        ->withCount('variantesActivas')
+        ->where('is_active', true)
+        ->whereHas('categorias', fn ($q) => $q->dePirotecnia())
+        ->conStock()
+        ->orderBy('precio')
+        ->orderBy('id')
+        ->get()
+        ->each(fn ($producto) => $producto->setAttribute('tiene_variantes', $producto->variantes_activas_count > 0));
+
     $categorias = \App\Models\Categoria::with('subcategorias')->get();
 
     // Reseñas visibles, de la más nueva a la más vieja (se gestionan desde admin/resenas).
@@ -84,6 +95,7 @@ Route::get('/', function () {
     return Inertia::render('Welcome', [
         'canLogin' => Route::has('login'),
         'productosDestacados' => $productosDestacados,
+        'productosPirotecnia' => $productosPirotecnia,
         'categorias' => $categorias,
         'resenas' => $resenas,
     ]);

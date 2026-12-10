@@ -166,7 +166,9 @@ function ProductCard({ producto, added, onAddToCart }) {
     );
 }
 
-export default function OutstandingProducts({ productos = [] }) {
+export default function OutstandingProducts({ productos = [], seccion = 'destacados' }) {
+    const esPirotecnia = seccion === 'pirotecnia';
+    const titleId = esPirotecnia ? 'pirotecnia-title' : 'outstanding-products-title';
     const productsTrackRef = useRef(null);
     const feedbackTimerRef = useRef(null);
     const [addedProductId, setAddedProductId] = useState(null);
@@ -177,7 +179,9 @@ export default function OutstandingProducts({ productos = [] }) {
 
     if (productos.length === 0) return null;
 
-    const featuredCatalogHref = `${route('tienda.index', { filter: 'destacados' })}#productos`;
+    const featuredCatalogHref = esPirotecnia
+        ? route('pirotecnia.index')
+        : `${route('tienda.index', { filter: 'destacados' })}#productos`;
 
     const scrollProducts = (direction) => {
         const track = productsTrackRef.current;
@@ -202,21 +206,30 @@ export default function OutstandingProducts({ productos = [] }) {
 
     return (
         <section
-            id="productos-destacados"
-            aria-labelledby="outstanding-products-title"
-            className="relative mb-16 scroll-mt-32 overflow-hidden border-y border-[#6000ca]/10 bg-[#fcf9f8] py-14 md:mb-20 md:py-20"
+            id={esPirotecnia ? 'pirotecnia' : 'productos-destacados'}
+            aria-labelledby={titleId}
+            className={`relative mb-16 scroll-mt-32 overflow-hidden border-y border-[#6000ca]/10 bg-[#fcf9f8] md:mb-20 ${esPirotecnia ? 'py-9 md:py-12' : 'py-14 md:py-20'}`}
         >
             <div className="relative w-full px-6 md:px-10 lg:px-12 xl:px-16">
                 <div className="mb-8 flex flex-col gap-7 md:mb-10 lg:flex-row lg:items-end lg:justify-between">
                     <div className="max-w-4xl">
+                        {esPirotecnia && (
+                            <p className="mb-4 inline-flex rounded-full border border-[#6000ca]/15 bg-[#6000ca]/5 px-3 py-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#6000ca]">
+                                Diciembre · Temporada de fiestas
+                            </p>
+                        )}
                         <h2
-                            id="outstanding-products-title"
-                            className="whitespace-nowrap text-[clamp(1.4rem,7vw,2.5rem)] font-black uppercase leading-[0.96] tracking-tight text-[#1c1b1b] sm:text-[3rem] md:text-[3.25rem] lg:text-[clamp(3rem,4.4vw,4.75rem)]"
+                            id={titleId}
+                            className={`${esPirotecnia ? 'text-[clamp(2rem,8vw,3rem)]' : 'whitespace-nowrap text-[clamp(1.4rem,7vw,2.5rem)]'} font-black uppercase leading-[0.98] tracking-tight text-[#1c1b1b] sm:text-[3rem] md:text-[3.25rem] lg:text-[clamp(3rem,4.4vw,4.75rem)]`}
                         >
-                            Productos <span className="text-[#6000ca]">destacados</span>
+                            {esPirotecnia
+                                ? <>Pirotecnia y<br /><span className="text-[#6000ca]">fuegos artificiales</span></>
+                                : <>Productos <span className="text-[#6000ca]">destacados</span></>}
                         </h2>
                         <p className="mt-4 max-w-2xl text-sm font-medium leading-relaxed text-[#4b4356] md:text-base">
-                            Una selección de nuestros efectos favoritos para transformar cada entrada, show y celebración.
+                            {esPirotecnia
+                                ? 'Prepará tus festejos de fin de año. Elegí tus fuegos artificiales y llená de luz la celebración.'
+                                : 'Una selección de nuestros efectos favoritos para transformar cada entrada, show y celebración.'}
                         </p>
                     </div>
 
@@ -225,7 +238,7 @@ export default function OutstandingProducts({ productos = [] }) {
                             href={featuredCatalogHref}
                             className="inline-flex items-center gap-2 rounded-full border-2 border-[#6000ca] bg-white/70 px-5 py-3 text-xs font-extrabold uppercase tracking-[0.08em] text-[#6000ca] transition-all hover:bg-[#6000ca] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-4 active:scale-95 md:px-6"
                         >
-                            Ver todos
+                            {esPirotecnia ? 'Ver toda la pirotecnia' : 'Ver todos'}
                             <ArrowIcon />
                         </Link>
 
@@ -243,7 +256,7 @@ export default function OutstandingProducts({ productos = [] }) {
                                     type="button"
                                     onClick={() => scrollProducts(1)}
                                     className="flex h-11 w-11 items-center justify-center rounded-full border border-[#6000ca]/20 bg-white text-[#6000ca] transition-all hover:border-[#6000ca] hover:bg-[#6000ca] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 active:scale-95"
-                                    aria-label="Ver más productos destacados"
+                                    aria-label={esPirotecnia ? 'Ver más fuegos artificiales' : 'Ver más productos destacados'}
                                 >
                                     <ArrowIcon />
                                 </button>
