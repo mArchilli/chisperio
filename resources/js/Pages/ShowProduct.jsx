@@ -1,5 +1,6 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
+import DOMPurify from 'dompurify';
 import LandingHeader from '@/Components/Landing/LandingHeader';
 import BackToCatalog from '@/Components/BackToCatalog';
 import LandingFooter from '@/Components/Landing/LandingFooter';
@@ -842,7 +843,7 @@ export default function ShowProduct({ producto, relacionados, resenas = [], canL
                             </h2>
                             <div
                                 className="quill-content max-w-3xl break-words text-sm leading-7 text-[#4b4356] [&_li]:mb-2 [&_p]:mb-3"
-                                dangerouslySetInnerHTML={{ __html: producto.descripcion }}
+                                dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(producto.descripcion, { ADD_ATTR: ['target'] }) }}
                             />
                         </section>
                     )}
