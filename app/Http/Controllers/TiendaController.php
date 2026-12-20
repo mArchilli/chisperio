@@ -11,6 +11,7 @@ use App\Models\EscalaPrecio;
 use App\Models\Producto;
 use App\Models\Resena;
 use App\Services\PricingService;
+use App\Support\BusquedaNormalizada;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -290,19 +291,16 @@ class TiendaController extends Controller
             );
         }
 
-        if ($request->filled('q')) {
-            $search = $request->q;
-            $query->where(function ($q) use ($search) {
-                $q->where('titulo', 'like', "%{$search}%")
-                    ->orWhere('descripcion', 'like', "%{$search}%");
-            });
-        }
-
         if ($request->filter === 'destacados') {
             $query->where('is_featured', true);
         } elseif ($request->filter === 'ofertas') {
             $query->whereHas('ofertas', fn ($q) => $this->ofertaVigente($q));
         }
+
+        // La búsqueda va después de los demás filtros: se rankean solo los candidatos que
+        // ya pasaron categoría/destacados/etc., y la paginación sigue siendo la de SQL.
+        $ranking = $this->rankingDeBusqueda($request, $query, 'productos', true);
+        $this->restringirPorBusqueda($query, $ranking, 'productos');
 
         // Productos sin stock al final del listado (stock NULL = ilimitado siempre
         // cuenta como "con stock" acá, igual que Producto::scopeConStock), y dentro de cada
@@ -315,6 +313,9 @@ class TiendaController extends Controller
                     AND NOT EXISTS (SELECT 1 FROM producto_variantes pv WHERE pv.producto_id = productos.id AND pv.is_active = 1 AND (pv.stock IS NULL OR pv.stock > 0)))
             THEN 1 ELSE 0 END'
         );
+        // Con búsqueda: dentro de cada grupo (con/sin stock) primero la coincidencia más
+        // relevante (título, después categoría, después descripción) y recién ahí el orden elegido.
+        $this->ordenarPorRelevancia($query, $ranking, 'productos');
         $this->aplicarOrden($query, $request);
 
         $productos = $query
@@ -367,17 +368,90 @@ class TiendaController extends Controller
         $query = Combo::with(['imagenPrincipal', 'items.producto.variantesActivas', 'items.productoVariante'])
             ->where('is_active', true);
 
-        if ($request->filled('q')) {
-            $search = $request->q;
-            $query->where(function ($q) use ($search) {
-                $q->where('titulo', 'like', "%{$search}%")
-                    ->orWhere('descripcion', 'like', "%{$search}%");
-            });
-        }
+        $ranking = $this->rankingDeBusqueda($request, $query, 'combos', false);
+        $this->restringirPorBusqueda($query, $ranking, 'combos');
+        $this->ordenarPorRelevancia($query, $ranking, 'combos');
 
         $this->aplicarOrden($query, $request);
 
         return $query;
+    }
+
+    /**
+     * Búsqueda (?q=) sobre los candidatos que ya pasaron el resto de los filtros de `$query`.
+     * El filtrado se hace en PHP con BusquedaNormalizada (tildes, mayúsculas, "×", plurales,
+     * palabras en cualquier orden) y no con LIKE: así no depende de la collation ni de
+     * caracteres comodín, y el término del usuario nunca llega a una consulta SQL.
+     * Asume un catálogo chico — ver la advertencia de escala en BusquedaNormalizada.
+     *
+     * @return array<int, int>|null  id => nivel de relevancia; null si no hay nada que buscar
+     */
+    private function rankingDeBusqueda(Request $request, $query, string $tabla, bool $conCategorias): ?array
+    {
+        $termino = $request->query('q');
+
+        if (! is_string($termino) || BusquedaNormalizada::palabras($termino) === []) {
+            return null;
+        }
+
+        $candidatos = (clone $query)
+            ->setEagerLoads([])
+            ->select(["{$tabla}.id", "{$tabla}.titulo", "{$tabla}.descripcion"])
+            ->when($conCategorias, fn ($q) => $q->with(['categorias', 'subcategorias']))
+            ->get();
+
+        return BusquedaNormalizada::rankear($termino, $candidatos->map(fn ($item) => [
+            'id' => $item->id,
+            'titulo' => $item->titulo,
+            'descripcion' => $item->descripcion,
+            'categorias' => $conCategorias
+                ? $item->categorias->pluck('nombre')->merge($item->subcategorias->pluck('nombre'))->all()
+                : [],
+        ]));
+    }
+
+    /** Deja solo los ids que coinciden; sin ninguno, resultado vacío (un IN () vacío es SQL inválido). */
+    private function restringirPorBusqueda($query, ?array $ranking, string $tabla): void
+    {
+        if ($ranking === null) {
+            return;
+        }
+
+        if ($ranking === []) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->whereIn("{$tabla}.id", array_keys($ranking));
+    }
+
+    /**
+     * ORDER BY por nivel de relevancia (0 título, 1 categoría, 2 descripción). Los ids salen de
+     * nuestro propio ranking y se castean a int antes de armar el SQL.
+     */
+    private function ordenarPorRelevancia($query, ?array $ranking, string $tabla): void
+    {
+        if ($ranking === null || $ranking === []) {
+            return;
+        }
+
+        $idsPorNivel = [];
+        foreach ($ranking as $id => $nivel) {
+            $idsPorNivel[(int) $nivel][] = (int) $id;
+        }
+
+        if (count($idsPorNivel) < 2) {
+            return;
+        }
+
+        ksort($idsPorNivel);
+        $casos = '';
+        foreach ($idsPorNivel as $nivel => $ids) {
+            $casos .= ' WHEN '.$tabla.'.id IN ('.implode(',', array_map('intval', $ids)).') THEN '.(int) $nivel;
+        }
+
+        $query->orderByRaw("CASE{$casos} ELSE 99 END");
     }
 
     /**

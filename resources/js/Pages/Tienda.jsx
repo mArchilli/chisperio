@@ -287,7 +287,9 @@ function ProductCard({ producto, qty, onQtyChange, onAddToCart }) {
     );
 }
 
-function EmptyState({ onReset }) {
+function EmptyState({ onReset, searchedTerm = '', onClearSearch, noun = 'productos' }) {
+    const hayBusqueda = searchedTerm !== '';
+
     return (
         <div className="flex flex-col items-center justify-center rounded-[2rem] border border-black/[0.06] bg-white px-6 py-20 text-center shadow-[0_14px_34px_-28px_rgba(28,27,27,0.45)]">
             <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#6000ca]/10">
@@ -296,13 +298,17 @@ function EmptyState({ onReset }) {
                 </svg>
             </div>
             <h3 className="text-2xl font-black uppercase tracking-tight text-[#1c1b1b]">Sin resultados</h3>
-            <p className="mt-2 text-sm text-[#4b4356]">No hay productos con los filtros seleccionados.</p>
+            <p className="mt-2 max-w-md break-words text-sm text-[#4b4356]">
+                {hayBusqueda
+                    ? <>No encontramos {noun} para “{searchedTerm}”. Revisá cómo lo escribiste o probá con otras palabras.</>
+                    : `No hay ${noun} con los filtros seleccionados.`}
+            </p>
             <button
                 type="button"
-                onClick={onReset}
+                onClick={hayBusqueda ? onClearSearch : onReset}
                 className="mt-6 rounded-full bg-[#6000ca] px-6 py-3 text-[11px] font-extrabold uppercase tracking-[0.08em] text-white transition-all hover:bg-[#4f00a8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] focus-visible:ring-offset-2 active:scale-95"
             >
-                Ver todos los productos
+                {hayBusqueda ? 'Limpiar búsqueda' : `Ver todos los ${noun}`}
             </button>
         </div>
     );
@@ -319,7 +325,7 @@ function CartToast({ message }) {
     );
 }
 
-const SEARCH_DEBOUNCE_MS = 400;
+const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_MIN_CHARS = 2;
 
 function FilterIcon({ className = 'h-5 w-5' }) {
@@ -714,6 +720,12 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
         });
     };
 
+    // "Limpiar búsqueda" del estado vacío: quita solo el término y conserva categoría, filtro y orden.
+    const clearSearch = () => {
+        setSearchTerm('');
+        runSearch('');
+    };
+
     useEffect(() => {
         const trimmed = searchTerm.trim();
         if (trimmed === (filters.q || '')) return undefined;
@@ -1019,7 +1031,12 @@ export default function Tienda({ combos = [], productos, categorias, filters, di
                         </div>
 
                         {items.length === 0 ? (
-                            <EmptyState onReset={() => navigate({})} />
+                            <EmptyState
+                                onReset={() => navigate({})}
+                                searchedTerm={filters.q || ''}
+                                onClearSearch={clearSearch}
+                                noun={activeFilter === 'combos' ? 'combos' : 'productos'}
+                            />
                         ) : (
                             <div
                                 className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5"
