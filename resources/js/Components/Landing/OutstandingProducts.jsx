@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { useCart } from '@/Context/CartContext';
 import { resolverPrecio } from '@/lib/pricing';
+import EtiquetaProductoConVideo from '@/Components/EtiquetaProductoConVideo';
 
 const formatPrice = (price) =>
     new Intl.NumberFormat('es-AR', {
@@ -109,7 +110,13 @@ function ProductCard({ producto, added, onAddToCart }) {
                     {producto.titulo}
                 </Link>
 
-                <div className="mt-5 flex items-end justify-between gap-3 border-t border-black/[0.06] pt-4">
+                <EtiquetaProductoConVideo producto={producto} className="mt-2 self-start" />
+
+                {/* Separador flexible (mín. 1.25rem, como el antiguo mt-5): si una card tiene la etiqueta
+                    de video y la vecina no, el precio de ambas sigue alineado abajo. */}
+                <div className="min-h-5 flex-1" aria-hidden="true" />
+
+                <div className="flex items-end justify-between gap-3 border-t border-black/[0.06] pt-4">
                     <div className="min-w-0">
                         {offer && (
                             <span className="block text-xs font-medium leading-none text-[#81788a] line-through">

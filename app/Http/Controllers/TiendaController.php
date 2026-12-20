@@ -273,6 +273,8 @@ class TiendaController extends Controller
             // ficha en vez de agregar directo sin variante — ver PedidoController::store,
             // que rechaza justamente ese caso.
             ->withCount('variantesActivas')
+            // `tiene_video` (bool) para la etiqueta de la card; solo el flag, no los videos.
+            ->conTieneVideo()
             ->where('is_active', true);
 
         if ($request->filled('categoria')) {
@@ -366,6 +368,7 @@ class TiendaController extends Controller
     private function queryCombos(Request $request)
     {
         $query = Combo::with(['imagenPrincipal', 'items.producto.variantesActivas', 'items.productoVariante'])
+            ->conTieneVideo()
             ->where('is_active', true);
 
         $ranking = $this->rankingDeBusqueda($request, $query, 'combos', false);
@@ -659,6 +662,7 @@ class TiendaController extends Controller
             'categorias' => [],
             'oferta_vigente' => $this->ofertaVigenteComboArray($combo),
             'envio_gratis' => $combo->envio_gratis,
+            'tiene_video' => (bool) $combo->tiene_video,
             // Receta mínima para que el "Agregar" rápido de la card arme una línea de carrito
             // completa: sin esto el carrito no sabía qué incluye el combo ni cuántos se pueden
             // comprar (stockDisponibleCombo se deriva de estos items). Mismo shape que showCombo().

@@ -61,6 +61,15 @@ class Combo extends Model
         return $this->hasMany(ComboMedia::class)->where('tipo', 'video')->orderBy('orden');
     }
 
+    /**
+     * Agrega `tiene_video` (bool): mismo criterio que Producto::scopeConTieneVideo, sin
+     * variantes (un combo no tiene colores propios).
+     */
+    public function scopeConTieneVideo(Builder $query): Builder
+    {
+        return $query->withExists(['videos as tiene_video' => fn ($videos) => $videos->conArchivo()]);
+    }
+
     public function imagenPrincipal()
     {
         return $this->hasOne(ComboMedia::class)

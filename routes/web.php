@@ -67,6 +67,7 @@ Route::get('/', function () {
     // tiene variantes activas.
     $productosDestacados = \App\Models\Producto::with(['imagenPrincipal', 'ofertaVigente', 'categorias', 'escalasPrecio'])
         ->withCount('variantesActivas')
+        ->conTieneVideo()
         ->where('is_active', true)
         ->where('is_featured', true)
         ->conStock()
@@ -77,6 +78,7 @@ Route::get('/', function () {
 
     $productosPirotecnia = \App\Models\Producto::with(['imagenPrincipal', 'ofertaVigente', 'categorias', 'escalasPrecio'])
         ->withCount('variantesActivas')
+        ->conTieneVideo()
         ->where('is_active', true)
         ->whereHas('categorias', fn ($q) => $q->dePirotecnia())
         ->conStock()

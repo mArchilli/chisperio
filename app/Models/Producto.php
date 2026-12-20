@@ -72,6 +72,21 @@ class Producto extends Model
     }
 
     /**
+     * Agrega `tiene_video` (bool) con un EXISTS en la misma query, sin cargar la relación ni
+     * generar consultas por producto. Tiene video si hay un archivo de video real (ver
+     * ProductoMedia::scopeConArchivo) que sea general (sin color) o de un color activo: el de
+     * un color desactivado nunca se muestra en la ficha, así que no cuenta.
+     */
+    public function scopeConTieneVideo(Builder $query): Builder
+    {
+        return $query->withExists(['videos as tiene_video' => fn ($videos) => $videos
+            ->conArchivo()
+            ->where(fn ($q) => $q
+                ->whereNull('producto_variante_id')
+                ->orWhereHas('productoVariante', fn ($v) => $v->where('is_active', true)))]);
+    }
+
+    /**
      * Obtener la imagen principal del producto
      */
     public function imagenPrincipal()

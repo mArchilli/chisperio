@@ -10,6 +10,7 @@ import PillsCantidad from '@/Components/PillsCantidad';
 import Chip from '@/Components/FilterChip';
 import { GRADIENTE_PERSONALIZADO } from '@/Components/VarianteColorSwatches';
 import PirotecniaHero from '@/Components/PirotecniaHero';
+import EtiquetaProductoConVideo from '@/Components/EtiquetaProductoConVideo';
 
 const formatPrice = (price) =>
     new Intl.NumberFormat('es-AR', {
@@ -165,6 +166,8 @@ function ProductCard({ producto, qty, onQtyChange, onAddToCart }) {
                 >
                     {producto.titulo}
                 </Link>
+
+                <EtiquetaProductoConVideo producto={producto} className="mt-2 mb-2 self-start" />
 
                 {variantes.length > 0 && (
                     <div className="mb-3 mt-2.5 flex flex-wrap items-center gap-2" role="group" aria-label="Colores disponibles">
