@@ -11,6 +11,9 @@ import InfoCuotas from '@/Components/InfoCuotas';
 import {
     buildOrderMessage,
     abrirWhatsApp,
+    abrirPestanaPrevia,
+    cerrarPestanaPrevia,
+    abreEnPestanaNueva,
     getSucursal,
     sucursalSugeridaId,
     getSucursalesActivas,
@@ -96,6 +99,15 @@ function CheckoutSubmitButton({ disabled, isSubmitting, mobile = false }) {
             </svg>
             {isSubmitting ? 'Enviando pedido…' : mobile ? 'Enviar por WhatsApp' : 'Enviar pedido por WhatsApp'}
         </button>
+    );
+}
+
+/* Aviso debajo del botón de confirmar: qué pasa al tocarlo. En escritorio WhatsApp se abre en una pestaña nueva. */
+function CheckoutSubmitNota({ mobile = false }) {
+    return (
+        <p className={`text-center leading-snug text-[#525252] ${mobile ? 'mt-2 text-xs' : 'mt-3 text-sm'}`}>
+            Al confirmar se abre WhatsApp{abreEnPestanaNueva() ? ' en una pestaña nueva' : ''} con tu pedido ya escrito. Solo tenés que tocar Enviar.
+        </p>
     );
 }
 
@@ -373,6 +385,10 @@ export default function Checkout({ canLogin }) {
         // Mensaje sin N° de pedido: es el que se ofrece si el central no responde y el pedido no llega a crearse.
         const mensajeSinNumero = buildOrderMessage(pedidoParaMensaje(null));
 
+        // Escritorio: la pestaña de WhatsApp se abre ACÁ, dentro del clic y antes del `await` (después de él, Safari y a veces
+        // Chrome/Firefox la bloquean); al confirmar el servidor se le asigna la URL. En celular es `null` y todo sigue igual.
+        const pestanaWhatsApp = abrirPestanaPrevia();
+
         setIsSubmitting(true);
         let respuesta;
         try {
@@ -408,6 +424,8 @@ export default function Checkout({ canLogin }) {
                     })),
             });
         } catch (error) {
+            // El pedido falló: la pestaña que se abrió de antemano ya no sirve.
+            cerrarPestanaPrevia(pestanaWhatsApp);
             setIsSubmitting(false);
             // El backend devuelve 422 con errors: {"stock.{producto_id}": ["mensaje"]} cuando
             // no alcanza el stock (chequeo optimista al armar el pedido, o la condición de
@@ -478,43 +496,56 @@ export default function Checkout({ canLogin }) {
             return;
         }
 
-        const sucursal = getSucursal(destinoId);
-        const pedido = pedidoParaMensaje(respuesta.data.id);
-        const mensaje = buildOrderMessage(pedido);
-
-        // El mensaje completo (con nombre y teléfono) queda solo en memoria. En sessionStorage va lo que la confirmación necesita
-        // para el Purchase del Pixel y para un reenvío tras recargar, SIN datos personales (ni cliente ni observaciones).
-        recordarMensaje(mensaje);
-        const { cliente: _cliente, observaciones: _observaciones, ...pedidoSinDatosPersonales } = pedido;
+        // A partir de acá el pedido YA está creado en el servidor: nada de lo que sigue puede impedir vaciar el carrito ni llevar al
+        // cliente a la confirmación (donde está el botón de WhatsApp como respaldo). Por eso cada paso va protegido.
+        let sucursal = null;
+        let mensaje = null;
         try {
-            sessionStorage.setItem('chisperio_last_order', JSON.stringify(pedidoSinDatosPersonales));
-            // id y total confirmados por el servidor: ConfirmacionPedido los usa para el
-            // Purchase del Meta Pixel (una sola vez por pedido).
-            sessionStorage.setItem(
-                'chisperio_last_order_ref',
-                JSON.stringify({ id: respuesta.data.id, total: respuesta.data.total })
-            );
-            // La sucursal elegida viaja a la pantalla de confirmación para que su
-            // botón "Enviar por WhatsApp" abra el mismo número sin volver a preguntar.
-            sessionStorage.setItem('chisperio_last_sucursal', sucursal.id);
+            sucursal = getSucursal(destinoId);
+            const pedido = pedidoParaMensaje(respuesta.data.id);
+            mensaje = buildOrderMessage(pedido);
+
+            // El mensaje completo (con nombre y teléfono) queda solo en memoria. En sessionStorage va lo que la confirmación necesita
+            // para el Purchase del Pixel y para un reenvío tras recargar, SIN datos personales (ni cliente ni observaciones).
+            recordarMensaje(mensaje);
+            const { cliente: _cliente, observaciones: _observaciones, ...pedidoSinDatosPersonales } = pedido;
+            try {
+                sessionStorage.setItem('chisperio_last_order', JSON.stringify(pedidoSinDatosPersonales));
+                // id y total confirmados por el servidor: ConfirmacionPedido los usa para el
+                // Purchase del Meta Pixel (una sola vez por pedido).
+                sessionStorage.setItem(
+                    'chisperio_last_order_ref',
+                    JSON.stringify({ id: respuesta.data.id, total: respuesta.data.total })
+                );
+                // La sucursal elegida viaja a la pantalla de confirmación para que su
+                // botón "Enviar por WhatsApp" abra el mismo número sin volver a preguntar.
+                if (sucursal) sessionStorage.setItem('chisperio_last_sucursal', sucursal.id);
+            } catch {
+                // Sin sessionStorage: la confirmación igual funciona (solo pierde el reenvío tras recargar).
+            }
+
+            // Para la próxima compra: nombre, teléfono, provincia u oficina y tipo de entrega, solo en este dispositivo.
+            guardarCliente({
+                tipo,
+                nombre: form.nombre.trim(),
+                telefono: form.telefono.trim(),
+                provincia: esRetiro ? guardado?.provincia ?? '' : form.provincia,
+                oficina: esRetiro ? oficinaId : guardado?.oficina ?? '',
+            });
         } catch {
-            // Sin sessionStorage: la confirmación igual funciona (solo pierde el reenvío tras recargar).
+            // Sin mensaje la confirmación no ofrece el botón de WhatsApp, pero el pedido está registrado.
         }
 
-        // Para la próxima compra: nombre, teléfono, provincia u oficina y tipo de entrega, solo en este dispositivo.
-        guardarCliente({
-            tipo,
-            nombre: form.nombre.trim(),
-            telefono: form.telefono.trim(),
-            provincia: esRetiro ? guardado?.provincia ?? '' : form.provincia,
-            oficina: esRetiro ? oficinaId : guardado?.oficina ?? '',
-        });
+        // Apertura directa. Móvil: deep link nativo (o wa.me en los navegadores internos de Instagram/Facebook), que funciona
+        // aunque no nazca de un clic. Escritorio: se le asigna la URL a la pestaña que se abrió en el clic; si el navegador la
+        // bloqueó (`null`), queda el botón de la pantalla de confirmación.
+        try {
+            if (!sucursal || !mensaje) throw new Error('sin destino para WhatsApp');
+            abrirWhatsApp(sucursal.numero, mensaje, { pestana: pestanaWhatsApp });
+        } catch {
+            cerrarPestanaPrevia(pestanaWhatsApp);
+        }
 
-        // Intento de apertura directa: en mobile (deep link nativo) funciona
-        // siempre; en desktop el navegador puede bloquear el window.open por no
-        // ser un gesto directo — para ese caso está el botón de reenvío en la
-        // pantalla de confirmación.
-        abrirWhatsApp(sucursal.numero, mensaje);
         clearCart();
         quitarCodigoDescuento();
         router.visit(route('confirmacion.index'));
@@ -742,6 +773,7 @@ export default function Checkout({ canLogin }) {
                         )}
                         <div className="hidden lg:block">
                             <CheckoutSubmitButton disabled={envioBloqueado} isSubmitting={isSubmitting} />
+                            <CheckoutSubmitNota />
                         </div>
                         <Link href={route('carrito.index')} className="flex min-h-11 items-center justify-center gap-1 text-sm text-[#6000ca] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6000ca] lg:hidden">
                             <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Volver al carrito
@@ -751,7 +783,7 @@ export default function Checkout({ canLogin }) {
             </main>
 
             <LandingFooter />
-            <div className="h-[calc(10rem+env(safe-area-inset-bottom))] bg-[#1c1b1b] lg:hidden" aria-hidden="true" />
+            <div className="h-[calc(12rem+env(safe-area-inset-bottom))] bg-[#1c1b1b] lg:hidden" aria-hidden="true" />
             <div className="fixed inset-x-0 bottom-0 z-40 border-t border-black/10 bg-white px-4 pt-3 lg:hidden" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
                 <div className="mx-auto max-w-xl">
                     {hayItemsSinStock && <p className="mb-2 text-xs leading-snug text-[#ba1a1a]">Tenés productos sin stock: volvé al carrito y sacalos para continuar.</p>}
@@ -760,6 +792,7 @@ export default function Checkout({ canLogin }) {
                         <span className="text-xl font-semibold tracking-tight tabular-nums">{formatPrice(totalConDescuento)}</span>
                     </div>
                     <CheckoutSubmitButton disabled={envioBloqueado} isSubmitting={isSubmitting} mobile />
+                    <CheckoutSubmitNota mobile />
                 </div>
             </div>
         </div>

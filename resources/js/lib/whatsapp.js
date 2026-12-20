@@ -1,4 +1,5 @@
-import { track } from './pixel';
+// Con extensión para que `node --test` (tests/js) pueda importar este módulo; Vite lo resuelve igual.
+import { track } from './pixel.js';
 
 /**
  * Arma el texto del mensaje de WhatsApp para un pedido. Única fuente de verdad del
@@ -104,29 +105,141 @@ export function getSucursal(id) {
 }
 export const WHATSAPP_MENSAJE_POR_DEFECTO = '¡Hola! Necesito asesoramiento 😊';
 
+const UA_MOVIL = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i;
+// Navegadores internos de Instagram y Facebook: suelen bloquear el esquema whatsapp://, así que ahí se usa wa.me.
+const UA_NAVEGADOR_INTERNO = /Instagram|FBAN|FBAV/i;
+
+const userAgentActual = () => (typeof navigator !== 'undefined' ? (navigator.userAgent ?? '') : '');
+
+export const esDispositivoMovil = (ua = userAgentActual()) => UA_MOVIL.test(ua);
+export const esNavegadorInterno = (ua = userAgentActual()) => UA_NAVEGADOR_INTERNO.test(ua);
+
+/** True cuando WhatsApp se abre en una pestaña nueva (escritorio); en celular y navegadores internos se navega en la misma. */
+export const abreEnPestanaNueva = (ua = userAgentActual()) => !esDispositivoMovil(ua) && !esNavegadorInterno(ua);
+
+/**
+ * Reemplaza por U+FFFD los surrogates sueltos (p. ej. un emoji cortado por un `maxlength`): `encodeURIComponent` lanza
+ * `URIError` con ellos. Un par bien formado se deja intacto.
+ */
+export function quitarSurrogatesSueltos(texto) {
+    let resultado = '';
+    for (let i = 0; i < texto.length; i++) {
+        const codigo = texto.charCodeAt(i);
+        if (codigo >= 0xd800 && codigo <= 0xdbff) {
+            const siguiente = texto.charCodeAt(i + 1);
+            if (siguiente >= 0xdc00 && siguiente <= 0xdfff) {
+                resultado += texto[i] + texto[i + 1];
+                i++;
+            } else {
+                resultado += '\uFFFD';
+            }
+        } else if (codigo >= 0xdc00 && codigo <= 0xdfff) {
+            resultado += '\uFFFD';
+        } else {
+            resultado += texto[i];
+        }
+    }
+    return resultado;
+}
+
+/** `encodeURIComponent` que nunca lanza: si el texto trae surrogates sueltos, los limpia y reintenta. */
+export function codificarMensaje(mensaje) {
+    const texto = String(mensaje ?? '');
+    try {
+        return encodeURIComponent(texto);
+    } catch {
+        return encodeURIComponent(quitarSurrogatesSueltos(texto));
+    }
+}
+
+/**
+ * URL a abrir según el dispositivo: celular → deep link nativo `whatsapp://send` (sin cambios); escritorio y navegadores
+ * internos de Instagram/Facebook → `https://wa.me/…`.
+ */
+export function urlDeWhatsApp(numero, mensaje = WHATSAPP_MENSAJE_POR_DEFECTO, ua = userAgentActual()) {
+    const texto = codificarMensaje(mensaje);
+    if (esNavegadorInterno(ua) || !esDispositivoMovil(ua)) {
+        return `https://wa.me/${numero}?text=${texto}`;
+    }
+    return `whatsapp://send?phone=${numero}&text=${texto}`;
+}
+
+/**
+ * Escritorio: abre YA una pestaña en blanco, para llamarla de forma síncrona dentro del clic de "Confirmar pedido". Los
+ * navegadores (Safari sobre todo) bloquean un `window.open` que se dispara después de un `await`; con la pestaña ya abierta, al
+ * confirmar el servidor solo hay que asignarle la URL (ver `abrirWhatsApp`, opción `pestana`). Mientras espera dice
+ * «Procesando tu pedido…». Devuelve `null` en celular, en navegadores internos o si el navegador la bloqueó: en ese caso no
+ * pasa nada grave, queda el botón de la pantalla de confirmación.
+ *
+ * No se usa `noopener` (devolvería siempre `null` y no tendríamos la referencia): el `opener` se anula a mano.
+ */
+export function abrirPestanaPrevia() {
+    if (!abreEnPestanaNueva()) return null;
+    try {
+        const pestana = window.open('', '_blank');
+        if (!pestana) return null;
+        try {
+            pestana.opener = null;
+        } catch {
+            // Sin permiso para tocarlo: igual se usa la pestaña.
+        }
+        try {
+            pestana.document.title = 'Procesando tu pedido…';
+            pestana.document.body.style.cssText =
+                'margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:600 18px system-ui,sans-serif;color:#1c1b1b;background:#fcf9f8';
+            pestana.document.body.textContent = 'Procesando tu pedido…';
+        } catch {
+            // Queda en blanco hasta que se le asigne la URL.
+        }
+        return pestana;
+    } catch {
+        return null;
+    }
+}
+
+/** Cierra la pestaña previa (el pedido falló). Segura con `null` o con una pestaña que el usuario ya cerró. */
+export function cerrarPestanaPrevia(pestana) {
+    try {
+        pestana?.close();
+    } catch {
+        // Nada que hacer.
+    }
+}
+
 /**
  * Abre WhatsApp hacia `numero` (formato internacional sin `+`) con `mensaje`
- * prellenado. En mobile usa el deep link nativo; en desktop, wa.me en una
- * pestaña nueva. Mismo criterio que usaban Checkout.jsx / ConfirmacionPedido.jsx
- * antes de centralizarse acá.
+ * prellenado. En mobile usa el deep link nativo (`window.location.href`); en los navegadores internos de Instagram/Facebook
+ * la misma navegación pero a wa.me; en desktop, wa.me en una pestaña nueva.
  *
  * `evento`: evento del Meta Pixel a disparar al abrir (ver lib/pixel.js). Solo lo
  * pasa el modal de contacto ('Contact'); el envío del pedido desde Checkout y el
  * reenvío desde ConfirmacionPedido NO lo pasan, para no contar contactos falsos.
+ *
+ * `pestana`: la que devolvió `abrirPestanaPrevia()`. Solo escritorio: se le asigna la URL en vez de abrir otra. Si el usuario ya
+ * la cerró no se abre nada (el botón de la confirmación sigue disponible).
  */
-export function abrirWhatsApp(numero, mensaje = WHATSAPP_MENSAJE_POR_DEFECTO, { evento } = {}) {
+export function abrirWhatsApp(numero, mensaje = WHATSAPP_MENSAJE_POR_DEFECTO, { evento, pestana = null } = {}) {
     // Antes de abrir: en mobile el deep link puede descargar la página.
     if (evento) track(evento);
 
-    const esMobile = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
-        navigator.userAgent
-    );
-    const encoded = encodeURIComponent(mensaje);
-    if (esMobile) {
-        window.location.href = `whatsapp://send?phone=${numero}&text=${encoded}`;
-    } else {
-        window.open(`https://wa.me/${numero}?text=${encoded}`, '_blank', 'noopener,noreferrer');
+    const ua = userAgentActual();
+    const url = urlDeWhatsApp(numero, mensaje, ua);
+
+    if (esDispositivoMovil(ua) || esNavegadorInterno(ua)) {
+        window.location.href = url;
+        return;
     }
+
+    if (pestana) {
+        if (pestana.closed) return;
+        try {
+            pestana.location.href = url;
+            return;
+        } catch {
+            // No se pudo asignar: se intenta abrir una nueva.
+        }
+    }
+    window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 const formatPrice = (price) =>
@@ -212,13 +325,89 @@ export const recordarMensaje = (mensaje) => {
 };
 export const mensajeRecordado = () => mensajeEnMemoria;
 
-export function buildOrderMessage(pedido) {
+/**
+ * Umbrales del acortado del mensaje, medidos sobre el texto SIN codificar (`String.length`: un emoji cuenta 2). No hay un
+ * límite oficial de WhatsApp para el texto precargado: se ajustan acá, después de probar con un pedido grande en un teléfono.
+ *   - hasta LIMITE_MENSAJE_COMPLETO → mensaje completo (variantes, personalizaciones, componentes de combos);
+ *   - más → una línea corta por ítem, apuntando a LIMITE_MENSAJE_COMPACTO;
+ *   - si aun así se pasa → resumen (N° de pedido, nombre, teléfono y total).
+ */
+export const LIMITE_MENSAJE_COMPLETO = 1500;
+export const LIMITE_MENSAJE_COMPACTO = 2000;
+// Recortes del mensaje compacto, para que un nombre o una observación larga no lo hagan pasar el límite solos.
+export const NOMBRE_MAX_EN_COMPACTO = 60;
+export const OBSERVACIONES_MAX_EN_COMPACTO = 200;
+
+/** Recorta a `max` caracteres (sin partir un emoji) y agrega «…» si cortó. */
+function recortar(texto, max) {
+    const caracteres = Array.from(String(texto ?? '').trim());
+    if (caracteres.length <= max) return caracteres.join('');
+    return `${caracteres.slice(0, max - 1).join('').trimEnd()}…`;
+}
+
+/** Primera línea: arranca con «Pedido #N». Sin N° (el central no respondió y el pedido no se creó) queda el título de siempre. */
+const encabezadoDelMensaje = (pedido) =>
+    pedido.numero ? `*Pedido #${pedido.numero}* — Nuevo pedido web Chisperío` : '*Nuevo Pedido Web - Chisperío*';
+
+/** Una línea por ítem, sin variantes ni extras: «• 2 × Nombre». */
+const lineaItemCompacta = (item) => `• ${item.cantidad} × ${recortar(item.titulo, NOMBRE_MAX_EN_COMPACTO)}`;
+
+/**
+ * Mensaje en tres capas según su largo (ver los umbrales de arriba). Los umbrales se pueden pasar para probar:
+ * `buildOrderMessage(pedido, { completo, compacto })`.
+ */
+export function buildOrderMessage(pedido, { completo = LIMITE_MENSAJE_COMPLETO, compacto = LIMITE_MENSAJE_COMPACTO } = {}) {
+    const detallado = mensajeDetallado(pedido);
+    if (detallado.length <= completo) return detallado;
+
+    const corto = mensajeCompacto(pedido);
+    // Sin N° de pedido el pedido no existe en el sistema (no hay «detalle» al que remitir): el resumen dejaría al negocio sin
+    // los productos, así que se queda el compacto aunque pase el límite.
+    if (corto.length <= compacto || !pedido.numero) return corto;
+
+    return mensajeResumen(pedido);
+}
+
+function mensajeCompacto(pedido) {
+    const { cliente, envioGratis } = pedido;
+    const contacto = lineasCliente(cliente);
+    const observaciones = recortar(pedido.observaciones, OBSERVACIONES_MAX_EN_COMPACTO);
+
+    return [
+        encabezadoDelMensaje(pedido),
+        lineaEntrega(pedido),
+        '',
+        ...contacto,
+        contacto.length > 0 ? '' : null,
+        '📦 *Productos:*',
+        ...pedido.items.map(lineaItemCompacta),
+        envioGratis?.alcanzado || envioGratis?.porCombo ? '🚚 Envío gratis' : null,
+        '',
+        pedido.codigoDescuento ? `Descuento (${pedido.codigoDescuento}): -${formatPrice(pedido.montoDescuento)}` : null,
+        `*Total: ${formatPrice(pedido.total)} ARS*`,
+        FORMA_DE_PAGO_A_COORDINAR,
+        observaciones ? `📝 *Observaciones:* ${observaciones}` : null,
+        pedido.numero ? `Detalle completo en el pedido #${pedido.numero}.` : null,
+    ]
+        .filter((linea) => linea !== null)
+        .join('\n');
+}
+
+function mensajeResumen(pedido) {
+    return [
+        encabezadoDelMensaje(pedido),
+        ...lineasCliente(pedido.cliente),
+        `*Total: ${formatPrice(pedido.total)} ARS*`,
+        `Ver detalle en el pedido #${pedido.numero}.`,
+    ].join('\n');
+}
+
+function mensajeDetallado(pedido) {
     const { cliente, envioGratis } = pedido;
     const contacto = lineasCliente(cliente);
 
     return [
-        '*Nuevo Pedido Web - Chisperío*',
-        pedido.numero ? `*Pedido #${pedido.numero}*` : null,
+        encabezadoDelMensaje(pedido),
         lineaEntrega(pedido),
         '',
         ...contacto,
