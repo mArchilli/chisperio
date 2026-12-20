@@ -28,6 +28,7 @@ use App\Services\PedidoEdicionService;
 use App\Services\PricingService;
 use App\Services\StockService;
 use App\Services\SucursalesService;
+use App\Support\ZonaHoraria;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -60,6 +61,9 @@ class PedidoController extends Controller
         $request->validate([
             'estado' => ['nullable', 'string', Rule::in(['todos', ...array_column(EstadoPedido::cases(), 'value')])],
             'sucursal' => ['nullable', 'string', Rule::in(['todas', ...array_column(Sucursal::cases(), 'value')])],
+            // Viene de las tarjetas de Métricas: un mes calendario argentino y la fecha por la que se lo aplica.
+            'mes' => ['nullable', 'string', 'regex:/^20\d{2}-(0[1-9]|1[0-2])$/'],
+            'fecha' => ['nullable', 'string', Rule::in(['creacion', 'despacho'])],
         ]);
 
         $filtroEstado = $request->filled('estado') ? $request->query('estado') : EstadoPedido::Pendiente->value;
@@ -74,8 +78,17 @@ class PedidoController extends Controller
 
         $sucursalScope = $filtroSucursal === 'todas' ? null : $filtroSucursal;
 
+        // Filtro opcional por mes (solo del listado: las tarjetas de arriba siguen siendo globales). `fecha=despacho` filtra por
+        // `despachado_at`; por defecto, por la fecha de creación. Los límites son los del mes argentino, no los de UTC.
+        $filtroMes = $request->filled('mes') ? $request->query('mes') : null;
+        $filtroFecha = $request->query('fecha') === 'despacho' ? 'despacho' : 'creacion';
+
         $pedidos = Pedido::with('items')
             ->deSucursal($sucursalScope)
+            ->when($filtroMes, fn ($query) => $query->whereBetween(
+                $filtroFecha === 'despacho' ? 'despachado_at' : 'created_at',
+                ZonaHoraria::rangoDelMes("{$filtroMes}-01")
+            ))
             // «Confirmados» incluye a los ya empaquetados (siguen sin despachar); cada fila muestra su estado exacto.
             ->when($filtroEstado === EstadoPedido::Confirmado->value, fn ($query) => $query->whereIn('estado', [EstadoPedido::Confirmado->value, EstadoPedido::Empaquetado->value]))
             ->when($filtroEstado !== 'todos' && $filtroEstado !== EstadoPedido::Confirmado->value, fn ($query) => $query->where('estado', $filtroEstado))
@@ -96,6 +109,8 @@ class PedidoController extends Controller
             'filtroEstado' => $filtroEstado,
             'filtroSucursal' => $filtroSucursal,
             'puedeFiltrarSucursal' => $esAdmin,
+            'filtroMes' => $filtroMes,
+            'filtroFecha' => $filtroFecha,
             'stats' => [
                 'pendientes_count' => Pedido::deSucursal($sucursalScope)->where('estado', EstadoPedido::Pendiente)->count(),
                 'despachados_count' => Pedido::deSucursal($sucursalScope)->where('estado', EstadoPedido::Despachado)->count(),

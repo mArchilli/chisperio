@@ -4,6 +4,7 @@ namespace App\Support;
 
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Único lugar del back que sabe en qué zona horaria "vive" el negocio.
@@ -71,6 +72,37 @@ class ZonaHoraria
         return is_string($dia)
             ? Carbon::parse($dia, self::nombre())
             : self::aLocal($dia);
+    }
+
+    /**
+     * Segundos que hay que SUMAR a un valor guardado (en la zona de la base) para obtener la hora argentina, medidos en el
+     * instante `$referencia`. Con la base en UTC es -10800 (-03:00); con la base ya en America/Argentina/Buenos_Aires es 0.
+     * Argentina no tiene horario de verano, así que un solo desfase sirve para todo el mes; por eso se pide la referencia
+     * (el comienzo del mes) y no se asume un -3 fijo.
+     */
+    public static function desfaseSegundos(CarbonInterface $referencia): int
+    {
+        $instante = Carbon::instance($referencia)->utc();
+
+        $local = $instante->copy()->timezone(self::nombre())->offset;
+        $base = $instante->copy()->timezone(config('app.timezone'))->offset;
+
+        return (int) ($local - $base);
+    }
+
+    /**
+     * Expresión SQL que devuelve el DÍA ARGENTINO ("YYYY-MM-DD") de una columna o expresión de fecha guardada en la zona de
+     * la base, para poder hacer `GROUP BY` en la base de datos. Aplica el desfase de `desfaseSegundos()` y no usa
+     * CONVERT_TZ, que necesita las tablas de zonas horarias de MySQL (a veces ausentes en el hosting).
+     * `$expresion` es SQL propio del código, nunca un valor que venga del usuario.
+     */
+    public static function sqlDiaLocal(string $expresion, CarbonInterface $referencia): string
+    {
+        $desfase = self::desfaseSegundos($referencia);
+
+        return DB::connection()->getDriverName() === 'sqlite'
+            ? "date({$expresion}, '{$desfase} seconds')"
+            : "DATE(DATE_ADD({$expresion}, INTERVAL {$desfase} SECOND))";
     }
 
     /**

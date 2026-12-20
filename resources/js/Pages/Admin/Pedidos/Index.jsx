@@ -3,7 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { getSucursales, sucursalLabel } from '@/lib/whatsapp';
-import { formatearFechaCorta } from '@/lib/fecha';
+import { formatearDiaCalendario, formatearFechaCorta } from '@/lib/fecha';
 
 const ESTADOS = {
     pendiente: { label: 'Pendiente', badge: 'bg-yellow-100 text-yellow-800 border border-yellow-300' },
@@ -28,7 +28,7 @@ const formatearPrecio = (precio) =>
         maximumFractionDigits: 2,
     }).format(precio);
 
-export default function Index({ pedidos, filtroEstado, filtroSucursal, puedeFiltrarSucursal, stats }) {
+export default function Index({ pedidos, filtroEstado, filtroSucursal, puedeFiltrarSucursal, filtroMes = null, filtroFecha = 'creacion', stats }) {
     const [pedidoACancelar, setPedidoACancelar] = useState(null);
     // Pedido cuyas acciones rápidas (mobile) están desplegadas.
     const [accionesAbiertas, setAccionesAbiertas] = useState(null);
@@ -113,16 +113,30 @@ export default function Index({ pedidos, filtroEstado, filtroSucursal, puedeFilt
     // Un solo helper para los dos filtros (estado y sucursal): cada uno preserva
     // el valor actual del otro, así cambiar de sucursal no resetea el tab de estado
     // ni al revés.
+    // El filtro por mes (que llega desde Métricas) se mantiene al cambiar de estado o sucursal; se saca con la ✕ de su etiqueta.
     const aplicarFiltros = (cambios) => {
         router.get(
             route('pedidos.index'),
-            { estado: filtroEstado, sucursal: filtroSucursal, ...cambios },
+            {
+                estado: filtroEstado,
+                sucursal: filtroSucursal,
+                ...(filtroMes ? { mes: filtroMes, fecha: filtroFecha } : {}),
+                ...cambios,
+            },
             { preserveState: true, preserveScroll: true, replace: true }
         );
     };
 
     const filtrarPor = (estado) => aplicarFiltros({ estado });
     const filtrarPorSucursal = (sucursal) => aplicarFiltros({ sucursal });
+
+    const quitarFiltroMes = () => {
+        router.get(
+            route('pedidos.index'),
+            { estado: filtroEstado, sucursal: filtroSucursal },
+            { preserveState: true, preserveScroll: true, replace: true }
+        );
+    };
 
     const cambiarEstado = (pedido, nuevoEstado) => {
         router.patch(
@@ -165,6 +179,28 @@ export default function Index({ pedidos, filtroEstado, filtroSucursal, puedeFilt
 
             <div className="py-8">
                 <div className="mx-auto max-w-7xl sm:px-6 lg:px-8">
+                    {/* Filtro por mes (viene de Métricas): las tarjetas de abajo siguen siendo globales */}
+                    {filtroMes && (
+                        <div className="mb-4 px-4 sm:px-0">
+                            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#6000ca]/30 bg-[#6000ca]/5 px-4 py-2.5 text-sm text-gray-700">
+                                <span className="inline-flex items-center gap-2 rounded-full bg-[#6000ca] px-3 py-1 text-xs font-bold text-white">
+                                    Mes: {formatearDiaCalendario(`${filtroMes}-01`, { month: 'long', year: 'numeric' })}
+                                    <button
+                                        type="button"
+                                        onClick={quitarFiltroMes}
+                                        className="rounded-full px-1 leading-none hover:bg-white/25"
+                                        aria-label="Quitar el filtro por mes"
+                                    >
+                                        ✕
+                                    </button>
+                                </span>
+                                <span className="text-xs text-gray-500">
+                                    Por fecha de {filtroFecha === 'despacho' ? 'despacho' : 'creación'}. Las tarjetas y los contadores de abajo cuentan todos los meses.
+                                </span>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Cards de estadísticas */}
                     <div className="mb-6 px-4 sm:px-0">
                         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 cards-2-impar">

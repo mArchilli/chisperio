@@ -13,8 +13,9 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * Métricas del panel: ventas (despachados) separadas de pendientes, cancelados fuera, y los
- * días/meses interpretados en hora argentina sobre fechas guardadas en UTC.
+ * Dashboard y listado de pedidos: ventas (despachados) separadas de pendientes, cancelados fuera, y los
+ * días/meses interpretados en hora argentina sobre fechas guardadas en UTC. Las métricas mensuales del admin
+ * (/admin/metricas) se prueban en MetricasMensualesTest.
  */
 class MetricasTest extends TestCase
 {
@@ -49,112 +50,6 @@ class MetricasTest extends TestCase
         DB::table('pedidos')->where('id', $pedido->id)->update(['created_at' => $creadoUtc, 'updated_at' => $creadoUtc]);
 
         return $pedido;
-    }
-
-    private function metricas(array $query)
-    {
-        return $this->actingAs(User::factory()->create())->get(route('metricas.index', $query));
-    }
-
-    public function test_la_facturacion_cuenta_solo_ventas_y_los_pendientes_van_aparte(): void
-    {
-        $this->pedido(EstadoPedido::Despachado, 1000, '2026-10-10 15:00:00');
-        $this->pedido(EstadoPedido::Despachado, 3000, '2026-10-11 15:00:00');
-        $this->pedido(EstadoPedido::Pendiente, 500, '2026-10-12 15:00:00');
-        $this->pedido(EstadoPedido::Pendiente, 250, '2026-10-13 15:00:00');
-        $this->pedido(EstadoPedido::Cancelado, 9999, '2026-10-14 15:00:00');
-
-        $this->metricas(['periodo' => 'mensual', 'fecha' => '2026-10-15'])
-            ->assertOk()
-            ->assertInertia(fn ($page) => $page
-                ->component('Admin/Metricas/Index')
-                ->where('stats.facturacion_total', 4000)
-                ->where('stats.cantidad_pedidos', 2)
-                ->where('stats.ticket_promedio', 2000)
-                ->where('stats.pendientes.monto', 750)
-                ->where('stats.pendientes.cantidad', 2)
-            );
-    }
-
-    public function test_cancelados_no_suman_nunca_ni_a_ventas_ni_a_pendientes(): void
-    {
-        $this->pedido(EstadoPedido::Cancelado, 5000, '2026-10-10 15:00:00');
-
-        $this->metricas(['periodo' => 'mensual', 'fecha' => '2026-10-15'])
-            ->assertInertia(fn ($page) => $page
-                ->where('stats.facturacion_total', 0)
-                ->where('stats.cantidad_pedidos', 0)
-                ->where('stats.ticket_promedio', 0)
-                ->where('stats.pendientes.monto', 0)
-                ->where('stats.pendientes.cantidad', 0)
-                ->where('stats.top_productos', [])
-            );
-    }
-
-    public function test_top_de_productos_y_comparacion_con_el_mes_anterior_usan_solo_ventas(): void
-    {
-        $this->pedido(EstadoPedido::Despachado, 1000, '2026-10-10 15:00:00', 'Vendido');
-        $this->pedido(EstadoPedido::Pendiente, 8000, '2026-10-10 15:00:00', 'Solo reservado');
-        $this->pedido(EstadoPedido::Despachado, 500, '2026-09-10 15:00:00', 'Mes anterior');
-        $this->pedido(EstadoPedido::Pendiente, 7000, '2026-09-10 15:00:00', 'Reservado mes anterior');
-
-        $this->metricas(['periodo' => 'mensual', 'fecha' => '2026-10-15'])
-            ->assertInertia(fn ($page) => $page
-                ->where('stats.top_productos', [['nombre' => 'Vendido', 'monto' => 1000]])
-                ->where('stats.comparacion_periodo_anterior.facturacion', 500)
-                ->where('stats.comparacion_periodo_anterior.variacion_pct', 100)
-            );
-    }
-
-    public function test_borde_de_medianoche_argentina_en_el_filtro_por_dia(): void
-    {
-        // 18/10 en Argentina = de 2026-10-18 03:00:00 UTC a 2026-10-19 02:59:59 UTC.
-        $this->pedido(EstadoPedido::Despachado, 100, '2026-10-18 02:59:59'); // 17/10 23:59:59 ART
-        $this->pedido(EstadoPedido::Despachado, 200, '2026-10-18 03:00:00'); // 18/10 00:00:00 ART
-        $this->pedido(EstadoPedido::Despachado, 400, '2026-10-19 02:59:59'); // 18/10 23:59:59 ART
-        $this->pedido(EstadoPedido::Despachado, 800, '2026-10-19 03:00:00'); // 19/10 00:00:00 ART
-
-        $this->metricas(['periodo' => 'diario', 'fecha' => '2026-10-18'])
-            ->assertInertia(fn ($page) => $page
-                ->where('stats.facturacion_total', 600)
-                ->where('stats.cantidad_pedidos', 2)
-                // La hora de la serie también es argentina: 00:00 y 23:00.
-                ->where('stats.facturacion_serie.0', ['hora' => 0, 'total' => 200])
-                ->where('stats.facturacion_serie.23', ['hora' => 23, 'total' => 400])
-                ->where('stats.comparacion_periodo_anterior.facturacion', 100)
-            );
-
-        $this->metricas(['periodo' => 'diario', 'fecha' => '2026-10-19'])
-            ->assertInertia(fn ($page) => $page->where('stats.facturacion_total', 800));
-    }
-
-    public function test_borde_de_medianoche_argentina_en_el_filtro_por_mes(): void
-    {
-        // Octubre argentino = de 2026-10-01 03:00:00 UTC a 2026-11-01 02:59:59 UTC.
-        $this->pedido(EstadoPedido::Despachado, 1, '2026-10-01 02:59:59'); // 30/09 23:59:59 ART
-        $this->pedido(EstadoPedido::Despachado, 10, '2026-10-01 03:00:00'); // 01/10 00:00:00 ART
-        $this->pedido(EstadoPedido::Despachado, 100, '2026-11-01 02:59:59'); // 31/10 23:59:59 ART
-        $this->pedido(EstadoPedido::Despachado, 1000, '2026-11-01 03:00:00'); // 01/11 00:00:00 ART
-
-        $this->metricas(['periodo' => 'mensual', 'fecha' => '2026-10-15'])
-            ->assertInertia(fn ($page) => $page
-                ->where('stats.facturacion_total', 110)
-                ->where('stats.cantidad_pedidos', 2)
-                // La venta de las 23:59 del 31/10 ART se anota el día 31 y no el 1/11 de UTC.
-                ->where('stats.facturacion_serie.0.total', 10)
-                ->where('stats.facturacion_serie.30.fecha', '2026-10-31')
-                ->where('stats.facturacion_serie.30.total', 100)
-                ->has('stats.facturacion_serie', 31)
-            );
-    }
-
-    public function test_sin_fecha_el_periodo_por_defecto_es_hoy_en_hora_argentina(): void
-    {
-        // 2026-11-01 01:00 UTC todavía es 31/10 22:00 en Argentina.
-        Carbon::setTestNow('2026-11-01 01:00:00');
-
-        $this->metricas(['periodo' => 'diario'])
-            ->assertInertia(fn ($page) => $page->where('fecha', '2026-10-31'));
     }
 
     public function test_dashboard_agrupa_pedidos_por_dia_argentino(): void
