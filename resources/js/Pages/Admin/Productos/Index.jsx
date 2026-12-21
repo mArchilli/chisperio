@@ -2,10 +2,11 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useState, useMemo } from 'react';
 import DOMPurify from 'dompurify';
-import { Pencil, Trash2, Tag, Check, X, Flame, Search, Star, TriangleAlert } from 'lucide-react';
+import { Pencil, Trash2, Tag, Check, X, Flame, Search, Star, TriangleAlert, FileText } from 'lucide-react';
 import { resolverPrecio } from '@/lib/pricing';
 import { UMBRAL_STOCK_BAJO } from '@/lib/stock';
 import AumentoPreciosModal from '@/Components/AumentoPreciosModal';
+import GenerarCatalogoModal from '@/Components/GenerarCatalogoModal';
 
 // Si venimos de un link con ?stock=sin-stock (ej. la alerta del dashboard), arrancamos con
 // el filtro rápido ya activado en vez de resetear a "todos".
@@ -18,6 +19,7 @@ export default function Index({ productos, categorias: categoriasCatalogo }) {
     const { auth, flash } = usePage().props;
     const [showAumentoModal, setShowAumentoModal] = useState(false);
     const [showBajaModal, setShowBajaModal] = useState(false);
+    const [showCatalogoModal, setShowCatalogoModal] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [productoToDelete, setProductoToDelete] = useState(null);
     const [deleteError, setDeleteError] = useState(null);
@@ -225,7 +227,7 @@ export default function Index({ productos, categorias: categoriasCatalogo }) {
                         </h2>
                         <p className="mt-1 text-sm text-gray-500">Gestiona el catálogo de productos</p>
                     </div>
-                    <div className="flex flex-col gap-3 sm:flex-row">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap lg:justify-end">
                         <button
                             type="button"
                             onClick={() => setShowAumentoModal(true)}
@@ -246,15 +248,26 @@ export default function Index({ productos, categorias: categoriasCatalogo }) {
                             </svg>
                             Bajar precios
                         </button>
-                        <Link
-                            href={route('productos.create')}
-                            className="inline-flex items-center justify-center px-6 py-3 bg-[#6000ca] border border-transparent rounded-xl font-semibold text-sm text-white shadow-lg shadow-purple-500/30 hover:shadow-xl hover:shadow-purple-500/40 focus:outline-none focus:ring-2 focus:ring-[#6000ca] focus:ring-offset-2 transition-all duration-200 transform hover:scale-105"
-                        >
-                            <svg className="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                            </svg>
-                            Nuevo Producto
-                        </Link>
+                        {/* Van juntos para que, si falta ancho, bajen de línea los dos a la vez. */}
+                        <div className="flex flex-col gap-3 sm:flex-row">
+                            <button
+                                type="button"
+                                onClick={() => setShowCatalogoModal(true)}
+                                className="inline-flex items-center justify-center px-6 py-3 bg-white border-2 border-gray-300 rounded-xl font-semibold text-sm text-gray-700 hover:bg-gray-50 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 transition-all duration-200 transform hover:scale-105"
+                            >
+                                <FileText aria-hidden="true" className="h-5 w-5 mr-2" />
+                                Generar catálogo
+                            </button>
+                            <Link
+                                href={route('productos.create')}
+                                className="inline-flex items-center justify-center px-6 py-3 bg-[#6000ca] border border-transparent rounded-xl font-semibold text-sm text-white shadow-lg shadow-purple-500/30 hover:shadow-xl hover:shadow-purple-500/40 focus:outline-none focus:ring-2 focus:ring-[#6000ca] focus:ring-offset-2 transition-all duration-200 transform hover:scale-105"
+                            >
+                                <svg className="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                                </svg>
+                                Nuevo Producto
+                            </Link>
+                        </div>
                     </div>
                 </div>
             }
@@ -838,6 +851,7 @@ export default function Index({ productos, categorias: categoriasCatalogo }) {
                 </div>
             )}
 
+            <GenerarCatalogoModal show={showCatalogoModal} onClose={() => setShowCatalogoModal(false)} />
             <AumentoPreciosModal
                 show={showAumentoModal}
                 onClose={() => setShowAumentoModal(false)}

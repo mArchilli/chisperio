@@ -13,8 +13,12 @@ use App\Models\Subcategoria;
 use App\Rukoz\EspejoStock;
 use App\Rukoz\SincronizacionDeCatalogo;
 use App\Services\AumentoPreciosService;
+use App\Services\CatalogoPreciosService;
+use App\Support\ZonaHoraria;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -35,6 +39,45 @@ class ProductoController extends Controller
             'productos' => $productos,
             // Para los filtros del modal de aumento de precios (mismos que el catálogo).
             'categorias' => Categoria::with('subcategorias')->orderBy('nombre')->get(),
+        ]);
+    }
+
+    /**
+     * Catálogo (lista de precios) para imprimir o «Guardar como PDF», en formato celular (por defecto) o A4, con un ajuste
+     * porcentual opcional que solo afecta a lo que se imprime. Se abre con un GET en otra pestaña, por eso un parámetro
+     * inválido responde una página propia con el error (422) en vez de redirigir de vuelta al listado.
+     */
+    public function catalogo(Request $request, CatalogoPreciosService $catalogo)
+    {
+        $validador = Validator::make($request->query(), [
+            'ajuste' => ['bail', 'nullable', 'numeric', 'decimal:0,2', 'between:-90,100'],
+            'valido_hasta' => ['nullable', 'date_format:Y-m-d'],
+            'leyenda' => ['nullable', 'in:0,1'],
+            'formato' => ['nullable', 'in:celular,a4'],
+        ], [
+            'formato.in' => 'El formato tiene que ser «celular» o «a4».',
+            'ajuste.numeric' => 'El ajuste tiene que ser un número. Ej.: -20 (descuento) o 10 (aumento).',
+            'ajuste.decimal' => 'El ajuste admite hasta 2 decimales.',
+            'ajuste.between' => 'El ajuste tiene que estar entre -90 (90% de descuento) y 100 (100% de aumento).',
+            'valido_hasta.date_format' => 'La fecha de «Válido hasta» no es válida.',
+            'leyenda.in' => 'El parámetro de la leyenda tiene que ser 0 o 1.',
+        ]);
+
+        if ($validador->fails()) {
+            return response()->view('admin.catalogo-error', ['errores' => $validador->errors()->all()], 422);
+        }
+
+        $parametros = $validador->validated();
+        $ajuste = (float) ($parametros['ajuste'] ?? 0);
+        $validoHasta = $parametros['valido_hasta'] ?? null;
+
+        return view('admin.catalogo', [
+            ...$catalogo->datos($ajuste),
+            'formato' => $parametros['formato'] ?? 'celular',
+            'fecha' => ZonaHoraria::ahora(),
+            'ajuste' => $ajuste,
+            'mostrarLeyenda' => $ajuste < 0 && ($parametros['leyenda'] ?? '1') === '1',
+            'validoHasta' => $validoHasta === null ? null : Carbon::createFromFormat('!Y-m-d', $validoHasta),
         ]);
     }
 

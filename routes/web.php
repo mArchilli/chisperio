@@ -170,6 +170,8 @@ Route::middleware('auth')->group(function () {
 
         Route::post('admin/productos/aumento-precios', [ProductoController::class, 'aumentarPrecios'])->name('productos.aumento-precios');
         Route::post('admin/productos/baja-precios', [ProductoController::class, 'bajarPrecios'])->name('productos.baja-precios');
+        // Catálogo imprimible. Tiene que ir ANTES del resource: si no, productos/{producto} lo captura y da 404.
+        Route::get('admin/productos/catalogo', [ProductoController::class, 'catalogo'])->name('productos.catalogo');
         Route::resource('admin/productos', ProductoController::class)->names([
             'index' => 'productos.index',
             'create' => 'productos.create',
